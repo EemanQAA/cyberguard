@@ -1,0 +1,22 @@
+@* Circular gauge for the hygiene score (0-100). *@
+<div class="score-ring" style="--size:@(Size)px">
+    <svg viewBox="0 0 120 120" width="@Size" height="@Size" role="img" aria-label="@AriaLabel">
+        <circle cx="60" cy="60" r="50" class="ring-track" />
+        @if (Value is not null)
+        {
+            <circle cx="60" cy="60" r="50" class="ring-value" style="stroke:@Color;stroke-dasharray:@Dash 314.16" />
+        }
+    </svg>
+    <div class="score-ring-text">
+        <strong>@(Value is null ? "-" : Math.Round(Value.Value).ToString(CultureInfo.InvariantCulture))</strong>
+        @if (Value is not null) {<small>/ 100</small>}
+    </div>
+</div>
+@code {
+    [Parameter] public double? Value { get; set; }
+    [Parameter] public int Size { get; set; } = 140;
+
+    private string Dash => ((Value ?? 0) / 100.0 * 314.16).ToString("0.0", CultureInfo.InvariantCulture);
+    private string Color => Value switch { >= 80 => "var(--good)", >= 60 => "var(--accent)", >= 40 => "var(--warn)", _ => "var(--bad)" };
+    private string AriaLabel => Value is null ? "No score yet" : $"Security hygiene score {Math.Round(Value.Value)} out of 100";
+}

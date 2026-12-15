@@ -1,0 +1,66 @@
+@* "Save report" for any scan result (UC-08, US-20). *@
+@inject ApiClient Api
+@inject ToastService Toasts
+
+<button class="btn btn-primary" @onclick="Open" disabled="@(SourceId is null)"><Icon Name="bookmark" Size="16" /> Save report</button>
+
+@if (_open)
+{
+    <div class="modal-backdrop" @onclick="() => _open = false">
+        <div class="modal" role="dialog" aria-modal="true" @onclick:stopPropagation="true">
+            <h3>Save as report</h3>
+            <label class="field">Title
+                <input class="input" @bind="_title" maxlength="100" />
+            </label>
+            <label class="field">Note (optional)
+                <textarea class="input" rows="3" @bind="_note" maxlength="1000"></textarea>
+            </label>
+            @if (_error is not null) {<p class="form-error">@_error</p>}
+            <div class="modal-actions">
+                <button class="btn btn-ghost" @onclick="() => _open = false">Cancel</button>
+                <button class="btn btn-primary" disabled="@_busy" @onclick="SaveAsync">Save</button>
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    [Parameter, EditorRequired] public string Type { get; set; } = "url";
+    [Parameter] public Guid? SourceId { get; set; }
+    [Parameter] public string DefaultTitle { get; set; } = "";
+
+    private bool _open;
+    private bool _busy;
+    private string _title = "";
+    private string _note = "";
+    private string? _error;
+
+    private void Open()
+    {
+        _title = DefaultTitle.Length > 100 ? DefaultTitle[..100] : DefaultTitle;
+        _note = "";
+        _error = null;
+        _open = true;
+    }
+
+    private async Task SaveAsync()
+    {
+        _busy = true;
+        _error = null;
+        try
+        {
+            await Api.SaveReportAsync(new BookmarkReportRequest(
+                Type == "password" ? SourceId : null, Type == "url" ? SourceId : null, Type == "pii" ? SourceId : null, _title, _note));
+            _open = false;
+            Toasts.Success("Saved to your reports.");
+        }
+        catch (ApiException ex)
+        {
+            _error = ex.Message;
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+}

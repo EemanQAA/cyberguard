@@ -4,6 +4,7 @@
     <TargetFramework>net8.0</TargetFramework>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
+    <UserSecretsId>cyberguard-api-7f3c1d2e</UserSecretsId>
   </PropertyGroup>
 
   <ItemGroup>
@@ -13,13 +14,15 @@
     </PackageReference>
     <PackageReference Include="Swashbuckle.AspNetCore" Version="6.6.2" />
     <PackageReference Include="Microsoft.AspNetCore.Authentication.JwtBearer" Version="8.0.11" />
+    <PackageReference Include="Microsoft.AspNetCore.Components.WebAssembly.Server" Version="8.0.34" />
     <PackageReference Include="Serilog.AspNetCore" Version="8.0.3" />
-    <PackageReference Include="AspNetCoreRateLimit" Version="5.0.0" />
   </ItemGroup>
 
   <ItemGroup>
     <ProjectReference Include="..\CyberGuard.Infrastructure\CyberGuard.Infrastructure.csproj" />
     <ProjectReference Include="..\CyberGuard.Application\CyberGuard.Application.csproj" />
+    <!-- Serves the Blazor WebAssembly client from the same origin as the API. -->
+    <ProjectReference Include="..\CyberGuard.Web\CyberGuard.Web.csproj" />
   </ItemGroup>
 
 </Project>

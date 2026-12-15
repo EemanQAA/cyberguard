@@ -1,0 +1,99 @@
+@page "/"
+@inject ApiClient Api
+
+<PageTitle>Dashboard - CyberGuard</PageTitle>
+<div class="page-head"><h1>Dashboard</h1></div>
+
+@if (_data is null)
+{
+    <Loading />
+}
+else
+{
+    <div class="grid dash-grid">
+        <section class="card hygiene">
+            <h2>Security hygiene</h2>
+            <ScoreRing Value="_data.Score" />
+            <p class="hygiene-label">@_data.Label @(_data.ItemsToFix > 0 ? $"- {_data.ItemsToFix} item(s) to fix" : "")</p>
+            @if (_data.Score is null)
+            {
+                <p class="muted small">Run your first check to get a score: <a href="password">check a password</a> or <a href="url-scan">scan a link</a>.</p>
+            }
+            <ul class="components">
+                @foreach (var c in _data.Components)
+                {
+                    <li><span>@c.Name <small class="muted">(@((c.Weight * 100).ToString("0"))%)</small></span><strong>@(c.Score is null ? "-" : c.Score.Value.ToString("0"))</strong></li>
+                }
+            </ul>
+            <AiExplain Type="dashboard" ButtonText="How can I improve my score?" />
+        </section>
+
+        <div class="dash-right">
+            <div class="stats">
+                <div class="stat card"><strong>@_data.PasswordsChecked</strong><span>Passwords checked</span></div>
+                <div class="stat card"><strong>@_data.UrlsScanned</strong><span>URLs scanned</span></div>
+                <div class="stat card"><strong>@_data.TextsScanned</strong><span>Texts scanned</span></div>
+                <div class="stat card"><strong>@_data.HighRiskUrls</strong><span>High-risk links</span></div>
+            </div>
+
+            <section class="card">
+                <div class="card-head"><h2>Open alerts</h2><a href="alerts" class="small">View all</a></div>
+                @if (_data.RecentAlerts.Count == 0)
+                {
+                    <p class="muted">No open alerts. Nice work.</p>
+                }
+                else
+                {
+                    <ul class="alert-list">
+                        @foreach (var a in _data.RecentAlerts)
+                        {
+                            <li><RiskBadge Level="@a.Severity" Label="@a.Severity.ToUpperInvariant()" /> <span>@a.Message</span></li>
+                        }
+                    </ul>
+                }
+            </section>
+        </div>
+    </div>
+
+    <section class="card">
+        <div class="card-head"><h2>Recent activity</h2><a href="history" class="small">Full history</a></div>
+        @if (_data.RecentActivity.Count == 0)
+        {
+            <Empty Text="No scans yet." />
+        }
+        else
+        {
+            <div class="table-wrap">
+                <table class="table">
+                    <thead><tr><th>Tool</th><th>Target</th><th>Result</th><th>Date</th></tr></thead>
+                    <tbody>
+                        @foreach (var h in _data.RecentActivity)
+                        {
+                            <tr>
+                                <td>@ToolName(h.Type)</td>
+                                <td class="ellipsis"><a href="@Link(h)">@h.Summary</a></td>
+                                <td><RiskBadge Level="@h.RiskLabel" /></td>
+                                <td>@h.When.ToLocalTime().ToString("dd MMM, HH:mm")</td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        }
+    </section>
+}
+
+@code {
+    private Dashboard? _data;
+
+    protected override async Task OnInitializedAsync() => _data = await Api.GetDashboardAsync();
+
+    public static string ToolName(string type) => type switch { "password" => "Password", "url" => "URL scan", "pii" => "PII scan", _ => type };
+
+    public static string Link(HistoryItem h) => h.Type switch
+    {
+        "url" => $"url-scan/{h.Id}",
+        "pii" => $"pii/{h.Id}",
+        _ => "password"
+    };
+}

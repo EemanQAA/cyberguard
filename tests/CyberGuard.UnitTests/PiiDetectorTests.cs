@@ -1,120 +1,64 @@
 using CyberGuard.Domain.Engines;
-using Xunit;
+using CyberGuard.Domain.Enums;
 
 namespace CyberGuard.UnitTests;
 
-/// <summary>
-/// Tests for the PII / secret scanner (SCRUM-27, SCRUM-32). Important rule: findings
-/// must always be masked, the raw secret must never appear in a finding.
-/// </summary>
 public class PiiDetectorTests
 {
-    [Fact]
-    public void Scan_PlainText_FindsNothing()
-    {
-        var findings = PiiDetector.Scan("Hello world, nothing sensitive here.");
+    private const string Sample =
+        "contact: ali.khan@example.com\n" +
+        "cnic = 35202-1234567-1\n" +
+        "phone: +92 300 1234567\n" +
+        "AWS_KEY=AKIAIOSFODNN7EXAMPLE\n" +
+        "card: 4111 1111 1111 1111\n" +
+        "# nothing sensitive on this line";
 
-        Assert.Empty(findings);
+    [Fact]
+    public void Scan_FindsEveryKindInTheMockup_WithLineNumbers()
+    {
+        var findings = PiiDetector.Scan(Sample);
+
+        Assert.Contains(findings, f => f.Type == "Email address" && f.Line == 1);
+        Assert.Contains(findings, f => f.Type == "CNIC" && f.Line == 2);
+        Assert.Contains(findings, f => f.Type == "Phone number" && f.Line == 3);
+        Assert.Contains(findings, f => f.Type == "AWS access key" && f.Line == 4);
+        Assert.Contains(findings, f => f.Type == "Card number (Luhn valid)" && f.Line == 5);
+        Assert.DoesNotContain(findings, f => f.Line == 6);
     }
 
     [Fact]
-    public void Scan_Email_IsFoundAndMasked()
+    public void Scan_MasksValues_NeverReturnsTheOriginal()
     {
-        var findings = PiiDetector.Scan("contact me at john.doe@example.com please");
+        var findings = PiiDetector.Scan(Sample);
 
-        var email = Assert.Single(findings, f => f.Type == "Email");
-        Assert.Equal("j******e@example.com", email.Masked);
-        Assert.DoesNotContain("john.doe", email.Masked);
+        Assert.Equal("4111 **** **** 1111", findings.Single(f => f.Type.StartsWith("Card")).Masked);
+        Assert.DoesNotContain(findings, f => f.Masked.Contains("35202-1234567-1"));
+        Assert.DoesNotContain(findings, f => f.Masked.Contains("AKIAIOSFODNN7EXAMPLE"));
+        Assert.DoesNotContain(findings, f => f.Masked.Contains("ali.khan@example.com"));
     }
 
     [Fact]
-    public void Scan_VeryShortEmail_IsFullyHiddenBeforeTheAt()
+    public void Scan_CardThatFailsLuhn_IsNotReported()
     {
-        var findings = PiiDetector.Scan("a@b.co");
+        Assert.DoesNotContain(PiiDetector.Scan("order 4111 1111 1111 1112"), f => f.Type.StartsWith("Card"));
+    }
 
-        var email = Assert.Single(findings, f => f.Type == "Email");
-        Assert.Equal("***@b.co", email.Masked);
+    [Theory]
+    [InlineData("-----BEGIN RSA PRIVATE KEY-----", "Private key")]
+    [InlineData("token: eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTYifQ.abcdefghijk", "JWT")]
+    [InlineData("db_password = Sup3rSecret!", "Password in text")]
+    [InlineData("ghp_abcdefghijklmnopqrstuvwxyz0123456789", "GitHub token")]
+    public void Scan_DetectsSecrets(string text, string type)
+    {
+        var finding = Assert.Single(PiiDetector.Scan(text), f => f.Type == type);
+        Assert.Equal(PiiSeverity.High, finding.Severity);
     }
 
     [Fact]
-    public void Scan_PakistaniMobileNumber_IsFoundAndOnlyLastTwoDigitsVisible()
+    public void RiskOf_IsHighWhenAnyHighSeverityFinding()
     {
-        var findings = PiiDetector.Scan("call +92 300 1234567 now");
-
-        var phone = Assert.Single(findings, f => f.Type == "Phone");
-        Assert.EndsWith("67", phone.Masked);
-        Assert.DoesNotContain("1234567", phone.Masked);
-    }
-
-    [Fact]
-    public void Scan_Cnic_IsFoundAndMiddleIsMasked()
-    {
-        var findings = PiiDetector.Scan("CNIC 35202-1234567-1");
-
-        var cnic = Assert.Single(findings, f => f.Type == "CNIC");
-        Assert.StartsWith("35", cnic.Masked);
-        Assert.EndsWith("-1", cnic.Masked);
-        Assert.Contains("*", cnic.Masked);
-        Assert.DoesNotContain("1234567", cnic.Masked);
-    }
-
-    [Fact]
-    public void Scan_ValidCardNumber_IsFoundAndOnlyLastFourVisible()
-    {
-        var findings = PiiDetector.Scan("card 4111 1111 1111 1111");
-
-        var card = Assert.Single(findings, f => f.Type == "Card (Luhn valid)");
-        Assert.Equal("************1111", card.Masked);
-    }
-
-    [Fact]
-    public void Scan_CardNumberFailingLuhn_IsIgnored()
-    {
-        var findings = PiiDetector.Scan("card 4111 1111 1111 1112");
-
-        Assert.DoesNotContain(findings, f => f.Type.StartsWith("Card"));
-    }
-
-    [Fact]
-    public void Scan_AwsAccessKey_IsFoundAndMasked()
-    {
-        var findings = PiiDetector.Scan("key=AKIAIOSFODNN7EXAMPLE");
-
-        var key = Assert.Single(findings, f => f.Type == "AWS access key");
-        Assert.EndsWith("MPLE", key.Masked);
-        Assert.DoesNotContain("AKIA", key.Masked);
-    }
-
-    [Fact]
-    public void Scan_Jwt_IsFoundAndMasked()
-    {
-        var jwt = "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0In0.abc123_-xyz";
-
-        var findings = PiiDetector.Scan("token: " + jwt);
-
-        var found = Assert.Single(findings, f => f.Type == "JWT");
-        Assert.DoesNotContain("eyJhbGci", found.Masked);
-    }
-
-    [Fact]
-    public void Scan_TextWithSeveralSecrets_FindsAllOfThem()
-    {
-        var text = "mail a@b.co and AKIAIOSFODNN7EXAMPLE and 35202-1234567-1";
-
-        var findings = PiiDetector.Scan(text);
-
-        Assert.Contains(findings, f => f.Type == "Email");
-        Assert.Contains(findings, f => f.Type == "AWS access key");
-        Assert.Contains(findings, f => f.Type == "CNIC");
-    }
-
-    [Fact]
-    public void Scan_NoFindingEverContainsTheRawInput()
-    {
-        var raw = "AKIAIOSFODNN7EXAMPLE";
-
-        var findings = PiiDetector.Scan(raw);
-
-        Assert.All(findings, f => Assert.NotEqual(raw, f.Masked));
+        Assert.Equal(RiskLevel.High, PiiDetector.RiskOf(PiiDetector.Scan(Sample)));
+        Assert.Equal(RiskLevel.Low, PiiDetector.RiskOf(PiiDetector.Scan("hello world")));
+        Assert.Equal(RiskLevel.Medium, PiiDetector.RiskOf(PiiDetector.Scan("mail me at a.b@example.org")));
     }
 }

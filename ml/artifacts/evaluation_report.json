@@ -1,0 +1,164 @@
+{
+ "rows_raw": 235795,
+ "unique_domains": 171339,
+ "mixed_label_domains_dropped": 243,
+ "split": {
+  "train": 119937,
+  "val": 25701,
+  "test": 25701
+ },
+ "optuna": {
+  "trials": 60,
+  "folds": 5,
+  "tune_rows": 60000,
+  "best_cv_pr_auc": 0.6529,
+  "best_params": {
+   "num_leaves": 92,
+   "learning_rate": 0.02607567177205998,
+   "min_child_samples": 21,
+   "max_depth": 12,
+   "feature_fraction": 0.7879574160899515,
+   "bagging_fraction": 0.9184396832025277,
+   "bagging_freq": 5,
+   "lambda_l1": 1.9739715199010417e-06,
+   "lambda_l2": 1.1657769978614522e-05,
+   "max_bin": 255
+  }
+ },
+ "best_iteration": 44,
+ "baselines_val": {
+  "logistic_regression": {
+   "accuracy": 0.7749,
+   "precision": 0.5488,
+   "recall": 0.5278,
+   "f1": 0.5381,
+   "roc_auc": 0.7747,
+   "pr_auc": 0.6381,
+   "brier": 0.1777,
+   "confusion_matrix": {
+    "tn": 16545,
+    "fp": 2771,
+    "fn": 3015,
+    "tp": 3370
+   }
+  },
+  "random_forest": {
+   "accuracy": 0.7346,
+   "precision": 0.4697,
+   "recall": 0.5301,
+   "f1": 0.4981,
+   "roc_auc": 0.7272,
+   "pr_auc": 0.5595,
+   "brier": 0.1956,
+   "confusion_matrix": {
+    "tn": 15494,
+    "fp": 3822,
+    "fn": 3000,
+    "tp": 3385
+   }
+  }
+ },
+ "logistic_regression_test": {
+  "accuracy": 0.7753,
+  "precision": 0.5563,
+  "recall": 0.5177,
+  "f1": 0.5363,
+  "roc_auc": 0.7727,
+  "pr_auc": 0.6346,
+  "brier": 0.178,
+  "confusion_matrix": {
+   "tn": 16586,
+   "fp": 2664,
+   "fn": 3111,
+   "tp": 3340
+  }
+ },
+ "test": {
+  "accuracy": 0.7899,
+  "precision": 0.5925,
+  "recall": 0.5213,
+  "f1": 0.5546,
+  "roc_auc": 0.7807,
+  "pr_auc": 0.6317,
+  "brier": 0.1367,
+  "confusion_matrix": {
+   "tn": 16937,
+   "fp": 2313,
+   "fn": 3088,
+   "tp": 3363
+  }
+ },
+ "threshold": 0.32558139534883723,
+ "test_at_recall95_threshold": {
+  "accuracy": 0.4427,
+  "precision": 0.3047,
+  "recall": 0.9516,
+  "f1": 0.4616,
+  "roc_auc": 0.7807,
+  "pr_auc": 0.6317,
+  "brier": 0.1367,
+  "confusion_matrix": {
+   "tn": 5239,
+   "fp": 14011,
+   "fn": 312,
+   "tp": 6139
+  }
+ },
+ "threshold_recall95": 0.0823327615780446,
+ "run1_full_url_model_rejected": {
+  "note": "First run used features of the full URL. Test F1 0.9949, PR-AUC 0.998, but is_https had permutation importance 0.21 and every URL with a path scored ~1.0 (e.g. github.com/<repo>, en.wikipedia.org/wiki/...), because every legitimate PhiUSIIL URL is a bare https://www home page. The model was rejected and replaced by the registered-domain model (design doc 9.3 shortcut check).",
+  "test": {
+   "accuracy": 0.9966,
+   "precision": 1.0,
+   "recall": 0.9899,
+   "f1": 0.9949,
+   "pr_auc": 0.998,
+   "brier": 0.0025
+  }
+ },
+ "ablation_test": {
+  "without_tld_rate_and_char_prob": {
+   "pr_auc": 0.477,
+   "f1_at_0.5": 0.0
+  }
+ },
+ "permutation_importance_val": {
+  "url_length": 0.00448,
+  "host_length": 5e-05,
+  "path_length": 0.0,
+  "query_length": 0.0,
+  "num_subdomains": 0.0,
+  "num_dots": 0.0038,
+  "num_hyphens": 0.01381,
+  "digit_ratio": 0.01321,
+  "letter_ratio": 0.00191,
+  "special_chars": 0.0,
+  "has_at": 0.0,
+  "has_ip_host": 0.0,
+  "is_https": 0.0,
+  "has_port": 0.0,
+  "is_punycode": 0.0,
+  "double_slash_in_path": 0.0,
+  "path_segments": 0.0,
+  "host_entropy": 0.00254,
+  "longest_token": 0.00108,
+  "keyword_hits": 0.00575,
+  "brand_edit_distance": 0.0035,
+  "char_continuation": 0.00996,
+  "tld_phish_rate": 0.28922,
+  "char_prob": 0.02919
+ },
+ "onnx_max_abs_diff": 1.251224818754615e-07,
+ "python_latency_ms": 0.869,
+ "model_size_bytes": 301104,
+ "acceptance": {
+  "recall>=0.95": false,
+  "precision>=0.93": false,
+  "f1>=0.94": false,
+  "pr_auc>=0.97": false,
+  "brier<=0.05": false,
+  "beats_lr_by_2_f1_points": false,
+  "model_size<=5MB": true
+ },
+ "minutes": 10.4
+}

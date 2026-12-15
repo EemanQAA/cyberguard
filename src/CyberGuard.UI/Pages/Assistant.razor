@@ -1,0 +1,77 @@
+@page "/assistant"
+@inject ApiClient Api
+
+<PageTitle>AI Assistant - CyberGuard</PageTitle>
+<div class="page-head"><h1>AI Security Assistant</h1></div>
+
+<section class="card">
+    @if (_status is null)
+    {
+        <Loading />
+    }
+    else if (!_status.Enabled)
+    {
+        <Empty Text="The AI assistant is not configured on this server. Add a free Groq key (Groq:ApiKey) or Gemini key (Gemini:ApiKey) to enable it." IconName="spark" />
+    }
+    else
+    {
+        <p class="muted">Ask a question about passwords, phishing, privacy or staying safe online. Powered by @_status.Model. Never paste real passwords, OTPs or card numbers.</p>
+        <div class="chips">
+            @foreach (var q in Suggestions)
+            {
+                <button class="chip" @onclick="() => AskAsync(q)" disabled="@_busy">@q</button>
+            }
+        </div>
+        <form class="scan-bar" @onsubmit="() => AskAsync(_question)" @onsubmit:preventDefault>
+            <input class="input" @bind="_question" @bind:event="oninput" maxlength="500" placeholder="e.g. How do I spot a fake bank SMS?" aria-label="Question" />
+            <button class="btn btn-ai" type="submit" disabled="@(_busy || _question.Trim().Length < 3)">@(_busy ? "Thinking..." : "Ask")</button>
+        </form>
+        @if (_error is not null) {<p class="form-error">@_error</p>}
+        <div class="chat">
+            @foreach (var (q, a) in _log.AsEnumerable().Reverse())
+            {
+                <div class="chat-q"><Icon Name="user" Size="16" /> @q</div>
+                <div class="chat-a ai-answer"><Markdown Text="@a" /></div>
+            }
+        </div>
+    }
+</section>
+
+@code {
+    private static readonly string[] Suggestions =
+    {
+        "How do I spot a phishing link?",
+        "Is it safe to reuse a password with small changes?",
+        "What should I do if I shared my OTP?",
+        "How does two-factor authentication protect me?"
+    };
+
+    private AiStatus? _status;
+    private string _question = "";
+    private bool _busy;
+    private string? _error;
+    private readonly List<(string, string)> _log = new();
+
+    protected override async Task OnInitializedAsync() => _status = await Api.GetAiStatusAsync();
+
+    private async Task AskAsync(string question)
+    {
+        if (string.IsNullOrWhiteSpace(question)) return;
+        _busy = true;
+        _error = null;
+        try
+        {
+            var answer = await Api.AskAsync(question.Trim());
+            _log.Add((question.Trim(), answer.Answer));
+            _question = "";
+        }
+        catch (ApiException ex)
+        {
+            _error = ex.Message;
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+}

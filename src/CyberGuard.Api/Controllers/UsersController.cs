@@ -5,6 +5,7 @@ using Microsoft.AspNetCore.Mvc;
 
 namespace CyberGuard.Api.Controllers;
 
+/// <summary>View, update and delete the caller's own account (UC-03, US-04, US-05).</summary>
 [ApiController]
 [Authorize]
 [Route("api/v1/users")]
@@ -30,18 +31,31 @@ public class UsersController : ControllerBase
     public async Task<IActionResult> UpdateMe(UpdateProfileRequest request, CancellationToken ct)
     {
         var result = await _auth.UpdateProfileAsync(_currentUser.UserId, request, ct);
-        if (!result.Succeeded)
-        {
-            return Problem(detail: string.Join(" ", result.Errors), statusCode: StatusCodes.Status400BadRequest);
-        }
-
-        return Ok(result.Value);
+        return result.Succeeded
+            ? Ok(result.Value)
+            : Problem(detail: string.Join(" ", result.Errors), statusCode: StatusCodes.Status400BadRequest, title: "Profile not updated");
     }
 
-    [HttpDelete("me")]
-    public async Task<IActionResult> DeleteMe(CancellationToken ct)
+    [HttpPost("me/password")]
+    public async Task<IActionResult> ChangePassword(ChangePasswordRequest request, CancellationToken ct)
     {
-        await _auth.DeleteAccountAsync(_currentUser.UserId, ct);
+        var result = await _auth.ChangePasswordAsync(_currentUser.UserId, request, ct);
+        return result.Succeeded
+            ? NoContent()
+            : Problem(detail: string.Join(" ", result.Errors), statusCode: StatusCodes.Status400BadRequest, title: "Password not changed");
+    }
+
+    /// <summary>Deletes the account and all owned data (cascade). The password is required in the body.</summary>
+    [HttpDelete("me")]
+    public async Task<IActionResult> DeleteMe([FromBody] DeleteAccountRequest request, CancellationToken ct)
+    {
+        var result = await _auth.DeleteAccountAsync(_currentUser.UserId, request, ct);
+        if (!result.Succeeded)
+        {
+            return Problem(detail: string.Join(" ", result.Errors), statusCode: StatusCodes.Status400BadRequest, title: "Account not deleted");
+        }
+
+        Response.Cookies.Delete(AuthController.RefreshCookie, new CookieOptions { Path = "/api/v1/auth", Secure = true, SameSite = SameSiteMode.Strict });
         return NoContent();
     }
 }

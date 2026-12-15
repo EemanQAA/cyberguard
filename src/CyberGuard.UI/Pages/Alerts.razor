@@ -1,0 +1,116 @@
+@page "/alerts"
+@inject ApiClient Api
+@inject ToastService Toasts
+@inject NavigationManager Nav
+
+<PageTitle>Alerts - CyberGuard</PageTitle>
+<div class="page-head">
+    <h1>Alerts &amp; Notifications</h1>
+    <button class="btn btn-ghost" @onclick="MarkAllAsync" disabled="@(_summary?.New == 0)">Mark all as read</button>
+</div>
+
+@if (_summary is not null)
+{
+    <div class="stats">
+        <div class="stat card"><strong>@_summary.New</strong><span>New</span></div>
+        <div class="stat card"><strong>@_summary.OpenHigh</strong><span>Open high</span></div>
+        <div class="stat card"><strong>@_summary.OpenMedium</strong><span>Open medium</span></div>
+        <div class="stat card"><strong>@_summary.Reviewed</strong><span>Reviewed</span></div>
+    </div>
+}
+
+<section class="card">
+    <div class="filters">
+        <div class="segmented" role="group" aria-label="Filter by status">
+            @foreach (var s in new[] { "", "New", "Read", "Reviewed" })
+            {
+                <button class="@(_status == s ? "active" : "")" @onclick="() => SetStatus(s)">@(s == "" ? "All" : s)</button>
+            }
+        </div>
+        <select class="input select" @bind="_severity" @bind:after="LoadAsync" aria-label="Filter by severity">
+            <option value="">All severities</option>
+            <option value="High">High</option>
+            <option value="Medium">Medium</option>
+            <option value="Info">Info</option>
+        </select>
+    </div>
+
+    @if (_items is null)
+    {
+        <Loading />
+    }
+    else if (_items.Count == 0)
+    {
+        <Empty Text="No alerts here." IconName="bell" />
+    }
+    else
+    {
+        <ul class="alert-rows">
+            @foreach (var a in _items)
+            {
+                <li class="alert-row @a.Status.ToLowerInvariant()">
+                    <RiskBadge Level="@a.Severity" Label="@a.Severity.ToUpperInvariant()" />
+                    <div class="alert-body">
+                        <p>@a.Message</p>
+                        <small class="muted">@a.CreatedAt.ToLocalTime().ToString("dd MMM yyyy, HH:mm") - @a.Status
+                            @if (SourceLink(a) is { } link) {<span> - <a href="@link">open result</a></span>}
+                        </small>
+                    </div>
+                    <div class="alert-actions">
+                        @if (a.Status == "New") {<button class="link" @onclick="@(() => SetAsync(a, "Read"))">Mark read</button>}
+                        @if (a.Status != "Reviewed") {<button class="link" @onclick="@(() => SetAsync(a, "Reviewed"))">Reviewed</button>}
+                        <button class="link danger" @onclick="() => DeleteAsync(a)">Delete</button>
+                    </div>
+                </li>
+            }
+        </ul>
+    }
+</section>
+
+@code {
+    private List<Alert>? _items;
+    private AlertSummary? _summary;
+    private string _status = "";
+    private string _severity = "";
+
+    protected override Task OnInitializedAsync() => LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        _items = await Api.GetAlertsAsync(_status, _severity);
+        _summary = await Api.GetAlertSummaryAsync();
+    }
+
+    private Task SetStatus(string status)
+    {
+        _status = status;
+        return LoadAsync();
+    }
+
+    private static string? SourceLink(Alert a) => (a.SourceType, a.SourceId) switch
+    {
+        ("UrlScan", { } id) => $"url-scan/{id}",
+        ("PiiScan", { } id) => $"pii/{id}",
+        ("PasswordCheck", not null) => "password",
+        _ => null
+    };
+
+    private async Task SetAsync(Alert a, string status)
+    {
+        await Api.SetAlertStatusAsync(a.Id, status);
+        await LoadAsync();
+    }
+
+    private async Task MarkAllAsync()
+    {
+        await Api.MarkAllAlertsReadAsync();
+        Toasts.Success("All new alerts marked as read.");
+        await LoadAsync();
+    }
+
+    private async Task DeleteAsync(Alert a)
+    {
+        await Api.DeleteAlertAsync(a.Id);
+        await LoadAsync();
+    }
+}

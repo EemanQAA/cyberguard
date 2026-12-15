@@ -1,68 +1,93 @@
 using CyberGuard.Domain.Engines;
-using Xunit;
 
 namespace CyberGuard.UnitTests;
 
 public class UrlFeatureExtractorTests
 {
-    [Fact]
-    public void Extract_AlwaysReturnsEveryFeatureName()
-    {
-        var features = UrlFeatureExtractor.Extract("https://www.example.com/");
+    private static float F(IReadOnlyDictionary<string, float> f, string name) => f[name];
 
-        Assert.Equal(UrlFeatureExtractor.FeatureNames.Count, features.Count);
-        foreach (var name in UrlFeatureExtractor.FeatureNames)
-        {
-            Assert.True(features.ContainsKey(name), $"missing feature {name}");
-        }
+    [Fact]
+    public void Extract_AlwaysReturns24FeaturesInSpecOrder()
+    {
+        var values = UrlFeatureExtractor.Extract("https://www.example.com/");
+
+        Assert.Equal(24, UrlFeatureExtractor.FeatureNames.Count);
+        Assert.Equal(24, values.Length);
+        Assert.Equal("url_length", UrlFeatureExtractor.FeatureNames[0]);
+        Assert.Equal("char_prob", UrlFeatureExtractor.FeatureNames[23]);
     }
 
     [Fact]
     public void Extract_NormalHttpsUrl_ComputesStructuralFeatures()
     {
-        var url = "https://www.example.com/a/b?x=1&y=2";
+        const string url = "https://www.example.com/a/b?x=1&y=2";
 
-        var features = UrlFeatureExtractor.Extract(url);
+        var f = UrlFeatureExtractor.ExtractNamed(url);
 
-        Assert.Equal(url.Length, features["url_length"]);
-        Assert.Equal(1f, features["is_https"]);
-        Assert.Equal(1f, features["num_subdomains"]);   // "www" in www.example.com
-        Assert.Equal(2f, features["num_query_params"]); // x and y
-        Assert.Equal(2f, features["path_depth"]);       // /a/b
-        Assert.Equal(0f, features["has_at_symbol"]);
-        Assert.Equal(0f, features["has_ip_host"]);
-        Assert.Equal(0f, features["has_suspicious_keyword"]);
+        Assert.Equal(url.Length, F(f, "url_length"));
+        Assert.Equal("www.example.com".Length, F(f, "host_length"));
+        Assert.Equal(4f, F(f, "path_length"));     // "/a/b"
+        Assert.Equal(7f, F(f, "query_length"));    // "x=1&y=2"
+        Assert.Equal(1f, F(f, "is_https"));
+        Assert.Equal(1f, F(f, "num_subdomains"));  // "www"
+        Assert.Equal(2f, F(f, "path_segments"));
+        Assert.Equal(0f, F(f, "has_at"));
+        Assert.Equal(0f, F(f, "has_ip_host"));
     }
 
     [Fact]
     public void Extract_IpHostWithLoginKeyword_SetsFlags()
     {
-        var features = UrlFeatureExtractor.Extract("http://192.168.0.1/login");
+        var f = UrlFeatureExtractor.ExtractNamed("http://192.168.0.1:8080/login");
 
-        Assert.Equal(0f, features["is_https"]);
-        Assert.Equal(1f, features["has_ip_host"]);
-        Assert.Equal(0f, features["num_subdomains"]); // an IP has dots but no subdomains
-        Assert.Equal(1f, features["has_suspicious_keyword"]);
+        Assert.Equal(0f, F(f, "is_https"));
+        Assert.Equal(1f, F(f, "has_ip_host"));
+        Assert.Equal(1f, F(f, "has_port"));
+        Assert.Equal(0f, F(f, "num_subdomains")); // an IP has dots but no subdomains
+        Assert.Equal(1f, F(f, "keyword_hits"));
+        Assert.Equal(10f, F(f, "brand_edit_distance"));
     }
 
     [Fact]
     public void Extract_AtSymbolAndPunycode_SetsFlags()
     {
-        var features = UrlFeatureExtractor.Extract("https://paypal.com@xn--pple-43d.com/");
+        var f = UrlFeatureExtractor.ExtractNamed("https://paypal.com@xn--pple-43d.com/");
 
-        Assert.Equal(1f, features["has_at_symbol"]);
-        Assert.Equal(1f, features["has_punycode"]);
+        Assert.Equal(1f, F(f, "has_at"));
+        Assert.Equal(1f, F(f, "is_punycode"));
     }
 
     [Fact]
-    public void Extract_UnparseableUrl_OnlyLengthIsSet()
+    public void Extract_BrandTyposquat_HasSmallEditDistance()
     {
-        var features = UrlFeatureExtractor.Extract("not a url");
+        var f = UrlFeatureExtractor.ExtractNamed("http://paypa1.com/");
 
-        Assert.Equal(9f, features["url_length"]);
-        Assert.Equal(0f, features["is_https"]);
-        Assert.Equal(0f, features["host_length"]);
-        Assert.Equal(0f, features["path_depth"]);
+        Assert.Equal(1f, F(f, "brand_edit_distance"));
+    }
+
+    [Theory]
+    [InlineData("login.paypal.com.evil.co.uk", "evil.co.uk")]
+    [InlineData("www.hbl.com.pk", "hbl.com.pk")]
+    [InlineData("docs.microsoft.com", "microsoft.com")]
+    [InlineData("10.0.0.1", "10.0.0.1")]
+    public void RegisteredDomain_UsesMultiPartSuffixes(string host, string expected)
+    {
+        Assert.Equal(expected, UrlFeatureExtractor.RegisteredDomain(host));
+    }
+
+    [Fact]
+    public void ModelInput_IsTheRegisteredDomainOnly()
+    {
+        Assert.Equal("github.com", UrlFeatureExtractor.ModelInput("https://www.github.com/EemanQAA/cyberguard?tab=1"));
+    }
+
+    [Fact]
+    public void Extract_UnseenTld_UsesThePrior()
+    {
+        var stats = new UrlFeatureStats { TldPrior = 0.25, TldRates = new() { ["com"] = 0.1 } };
+
+        Assert.Equal(0.1f, UrlFeatureExtractor.ExtractNamed("https://a.com", stats)["tld_phish_rate"]);
+        Assert.Equal(0.25f, UrlFeatureExtractor.ExtractNamed("https://a.zzz", stats)["tld_phish_rate"]);
     }
 
     [Fact]

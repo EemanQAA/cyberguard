@@ -1,0 +1,16 @@
+{
+  "solution": {
+    "path": "CyberGuard.sln",
+    "projects": [
+      "src\\CyberGuard.Domain\\CyberGuard.Domain.csproj",
+      "src\\CyberGuard.Application\\CyberGuard.Application.csproj",
+      "src\\CyberGuard.Infrastructure\\CyberGuard.Infrastructure.csproj",
+      "src\\CyberGuard.Shared\\CyberGuard.Shared.csproj",
+      "src\\CyberGuard.Api\\CyberGuard.Api.csproj",
+      "src\\CyberGuard.UI\\CyberGuard.UI.csproj",
+      "src\\CyberGuard.Web\\CyberGuard.Web.csproj",
+      "tests\\CyberGuard.UnitTests\\CyberGuard.UnitTests.csproj",
+      "tests\\CyberGuard.IntegrationTests\\CyberGuard.IntegrationTests.csproj"
+    ]
+  }
+}

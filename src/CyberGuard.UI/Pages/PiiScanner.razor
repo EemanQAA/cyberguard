@@ -1,0 +1,165 @@
+@page "/pii"
+@page "/pii/{Id:guid}"
+@inject ApiClient Api
+@inject ToastService Toasts
+@inject NavigationManager Nav
+
+<PageTitle>PII / Secret Scanner - CyberGuard</PageTitle>
+<div class="page-head"><h1>PII / Secret Scanner</h1></div>
+
+<div class="grid two">
+    <section class="card">
+        <h2>Paste text or code</h2>
+        <label class="field">Label (optional)
+            <input class="input" @bind="_label" maxlength="100" placeholder="e.g. config.txt or email draft" />
+        </label>
+        <textarea class="input code" rows="12" @bind="_text" @bind:event="oninput" maxlength="102400" spellcheck="false"
+                  placeholder="@Placeholder" aria-label="Text to scan"></textarea>
+        <p class="muted small">@_text.Length.ToString("N0") / 102,400 characters. Text is sent over HTTPS, analysed in memory and discarded. Only masked findings are stored.</p>
+        @if (_error is not null) {<p class="form-error" role="alert">@_error</p>}
+        <div class="row gap">
+            <button class="btn btn-primary" disabled="@(_busy || string.IsNullOrWhiteSpace(_text))" @onclick="ScanAsync">@(_busy ? "Scanning..." : "Scan text")</button>
+            <button class="btn btn-ghost" @onclick="() => { _text = string.Empty; _label = string.Empty; }">Clear</button>
+        </div>
+    </section>
+
+    <section class="card">
+        @if (_scan is null)
+        {
+            <h2>Findings</h2>
+            <Empty Text="Scan some text to see masked findings here." IconName="eye" />
+        }
+        else
+        {
+            <div class="card-head">
+                <h2>Findings (@_scan.FindingCount)</h2>
+                <RiskBadge Level="@_scan.RiskLevel" Label="@(_scan.RiskLevel.ToUpperInvariant() + " RISK")" />
+            </div>
+            <p class="muted small">@(_scan.SourceLabel ?? "Pasted text") - @_scan.CharacterCount.ToString("N0") characters - @_scan.ScannedAt.ToLocalTime().ToString("dd MMM, HH:mm")</p>
+            @if (_scan.FindingCount == 0)
+            {
+                <p class="good-text">Nothing sensitive found.</p>
+            }
+            else
+            {
+                <ul class="findings">
+                    @foreach (var f in _scan.Findings)
+                    {
+                        <li>
+                            <div><strong>@f.Type</strong> <RiskBadge Level="@f.Severity" /> <small class="muted">line @f.Line</small></div>
+                            <code>@f.Masked</code>
+                        </li>
+                    }
+                </ul>
+            }
+            <div class="row gap">
+                <SaveReportButton Type="pii" SourceId="_scan.Id" DefaultTitle="@($"PII scan: {_scan.SourceLabel ?? "pasted text"}")" />
+                <button class="btn btn-ghost danger" @onclick="() => _confirmDelete = true">Delete</button>
+            </div>
+            <AiExplain Type="pii" Id="_scan.Id" />
+        }
+    </section>
+</div>
+
+<section class="card">
+    <h2>Previous scans</h2>
+    @if (_list is null)
+    {
+        <Loading />
+    }
+    else if (_list.Items.Count == 0)
+    {
+        <Empty Text="No text scanned yet." IconName="eye" />
+    }
+    else
+    {
+        <div class="table-wrap">
+            <table class="table">
+                <thead><tr><th>Label</th><th>Findings</th><th>Risk</th><th>Date</th></tr></thead>
+                <tbody>
+                    @foreach (var s in _list.Items)
+                    {
+                        <tr class="@(s.Id == _scan?.Id ? "selected" : "")">
+                            <td><a href="pii/@s.Id">@(s.SourceLabel ?? "Pasted text")</a></td>
+                            <td>@s.FindingCount</td>
+                            <td><RiskBadge Level="@s.RiskLevel" /></td>
+                            <td>@s.ScannedAt.ToLocalTime().ToString("dd MMM, HH:mm")</td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+        <Pager Page="_list.Page" TotalPages="_list.TotalPages" PageChanged="LoadListAsync" />
+    }
+</section>
+
+<Confirm @bind-Visible="_confirmDelete" Title="Delete this scan?" Message="The masked findings and any saved report linked to them will be removed." OnConfirm="DeleteAsync" />
+
+@code {
+    [Parameter] public Guid? Id { get; set; }
+
+    private const string Placeholder = "contact: ali.khan@example.com\ncnic = 35202-1234567-1\nAWS_KEY=AKIA...";
+    private string _text = "";
+    private string _label = "";
+    private bool _busy;
+    private bool _confirmDelete;
+    private string? _error;
+    private PiiScan? _scan;
+    private PagedResult<PiiScanListItem>? _list;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (Id is { } id && _scan?.Id != id)
+        {
+            try
+            {
+                _scan = await Api.GetPiiScanAsync(id);
+            }
+            catch (ApiException ex)
+            {
+                _error = ex.Message;
+            }
+        }
+        else if (Id is null)
+        {
+            _scan = null;
+        }
+
+        _list ??= await Api.GetPiiScansAsync();
+    }
+
+    private async Task LoadListAsync(int page) => _list = await Api.GetPiiScansAsync(page);
+
+    private async Task ScanAsync()
+    {
+        _busy = true;
+        _error = null;
+        try
+        {
+            _scan = await Api.ScanTextAsync(_text, string.IsNullOrWhiteSpace(_label) ? null : _label.Trim());
+            _text = ""; // the raw text is not kept in the page either
+            if (_scan.RiskLevel == "High") Toasts.Error("High-severity secrets found. An alert was created.");
+            Nav.NavigateTo($"pii/{_scan.Id}");
+            await LoadListAsync(1);
+        }
+        catch (ApiException ex)
+        {
+            _error = ex.Message;
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private async Task DeleteAsync()
+    {
+        if (_scan is null) return;
+        await Api.DeletePiiScanAsync(_scan.Id);
+        _confirmDelete = false;
+        _scan = null;
+        Toasts.Success("Scan deleted.");
+        Nav.NavigateTo("pii");
+        await LoadListAsync(1);
+    }
+}

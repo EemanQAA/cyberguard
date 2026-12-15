@@ -1,0 +1,35 @@
+name: Train phishing model
+
+# Manual job (design doc 9.5, UC-13): retrains the model and uploads the artifacts.
+# A maintainer reviews evaluation_report.json, then copies phishing_v1.onnx + metadata.json
+# into src/CyberGuard.Infrastructure/MachineLearning/models and parity_vectors.json into
+# tests/CyberGuard.UnitTests/TestData in a pull request - CI then runs the parity test.
+on:
+  workflow_dispatch:
+    inputs:
+      trials:
+        description: "Optuna trials"
+        default: "60"
+
+jobs:
+  train:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: ml
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r requirements.txt
+      - name: Download PhiUSIIL dataset (UCI id 967, CC BY 4.0)
+        run: |
+          mkdir -p data
+          curl -sSL -o data/phi.zip "https://archive.ics.uci.edu/static/public/967/phiusiil+phishing+url+dataset.zip"
+          unzip -o data/phi.zip -d data
+      - run: python train.py --trials ${{ github.event.inputs.trials }} --folds 5 --tune-rows 60000
+      - uses: actions/upload-artifact@v4
+        with:
+          name: phishing-model
+          path: ml/artifacts/

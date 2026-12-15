@@ -1,0 +1,31 @@
+@* Minimal, safe Markdown for AI answers: paragraphs, bullet lists and **bold**. All text is HTML-encoded first. *@
+@((MarkupString)Render(Text))
+@code {
+    [Parameter] public string? Text { get; set; }
+
+    private static string Render(string? text)
+    {
+        if (string.IsNullOrWhiteSpace(text)) return "";
+        var sb = new System.Text.StringBuilder();
+        var inList = false;
+        foreach (var raw in text.Replace("\r\n", "\n").Split('\n'))
+        {
+            var line = raw.Trim();
+            var isItem = line.StartsWith("* ") || line.StartsWith("- ") || line.StartsWith("• ");
+            if (isItem && !inList) { sb.Append("<ul>"); inList = true; }
+            if (!isItem && inList) { sb.Append("</ul>"); inList = false; }
+            if (line.Length == 0) continue;
+            var content = Inline(isItem ? line[2..] : line.TrimStart('#', ' '));
+            sb.Append(isItem ? $"<li>{content}</li>" : $"<p>{content}</p>");
+        }
+
+        if (inList) sb.Append("</ul>");
+        return sb.ToString();
+    }
+
+    private static string Inline(string s)
+    {
+        var encoded = System.Net.WebUtility.HtmlEncode(s);
+        return System.Text.RegularExpressions.Regex.Replace(encoded, @"\*\*(.+?)\*\*", "<strong>$1</strong>");
+    }
+}

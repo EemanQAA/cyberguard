@@ -27,6 +27,13 @@
   <ItemGroup>
     <ProjectReference Include="..\..\src\CyberGuard.Domain\CyberGuard.Domain.csproj" />
     <ProjectReference Include="..\..\src\CyberGuard.Shared\CyberGuard.Shared.csproj" />
+    <ProjectReference Include="..\..\src\CyberGuard.Application\CyberGuard.Application.csproj" />
+    <ProjectReference Include="..\..\src\CyberGuard.Infrastructure\CyberGuard.Infrastructure.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- 1,000 URLs + feature values exported by ml/train.py (design doc 9.7 parity gate) -->
+    <None Include="TestData\**\*" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
 </Project>

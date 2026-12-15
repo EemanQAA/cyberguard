@@ -1,0 +1,132 @@
+@page "/reports"
+@inject ApiClient Api
+@inject ToastService Toasts
+
+<PageTitle>Saved Reports - CyberGuard</PageTitle>
+<div class="page-head"><h1>Saved Reports</h1></div>
+
+<section class="card">
+    <div class="filters">
+        <div class="segmented" role="group" aria-label="Filter by type">
+            @foreach (var (value, label) in Types)
+            {
+                <button class="@(_type == value ? "active" : "")" @onclick="() => SetType(value)">@label</button>
+            }
+        </div>
+        <input class="input search" placeholder="Search title or note" @bind="_search" @bind:event="oninput" @onkeyup="SearchAsync" aria-label="Search reports" />
+    </div>
+
+    @if (_items is null)
+    {
+        <Loading />
+    }
+    else if (_items.Count == 0)
+    {
+        <Empty Text="No saved reports. Use Save report on any scan result." IconName="bookmark" />
+    }
+    else
+    {
+        <ul class="report-list">
+            @foreach (var r in _items)
+            {
+                <li class="report">
+                    <div class="report-main">
+                        <div class="report-title">
+                            <span class="tag">@DashboardPage.ToolName(r.Type)</span>
+                            <a href="@SourceLink(r)"><strong>@r.Title</strong></a>
+                            @if (r.RiskLabel is not null) {<RiskBadge Level="@r.RiskLabel" />}
+                        </div>
+                        <div class="muted small ellipsis">@r.Summary</div>
+                        @if (_editId == r.Id)
+                        {
+                            <div class="edit-box">
+                                <input class="input" @bind="_editTitle" maxlength="100" aria-label="Title" />
+                                <textarea class="input" rows="3" @bind="_editNote" maxlength="1000" aria-label="Note"></textarea>
+                                <div class="row gap">
+                                    <button class="btn btn-primary btn-sm" @onclick="() => SaveEditAsync(r.Id)">Save</button>
+                                    <button class="btn btn-ghost btn-sm" @onclick="() => _editId = null">Cancel</button>
+                                </div>
+                            </div>
+                        }
+                        else if (!string.IsNullOrEmpty(r.Note))
+                        {
+                            <p class="note">@r.Note</p>
+                        }
+                        <div class="muted small">Saved @r.CreatedAt.ToLocalTime().ToString("dd MMM yyyy") @(r.UpdatedAt > r.CreatedAt.AddSeconds(5) ? $"- edited {r.UpdatedAt.ToLocalTime():dd MMM, HH:mm}" : "")</div>
+                    </div>
+                    <div class="report-actions">
+                        <button class="link" @onclick="() => StartEdit(r)"><Icon Name="edit" Size="14" /> Edit</button>
+                        <button class="link danger" @onclick="() => _deleteId = r.Id"><Icon Name="trash" Size="14" /> Delete</button>
+                    </div>
+                </li>
+            }
+        </ul>
+    }
+</section>
+
+<Confirm Visible="_deleteId is not null" VisibleChanged="v => { if (!v) _deleteId = null; }" Title="Delete this report?"
+         Message="Only the bookmark is removed; the scan stays in your history." OnConfirm="DeleteAsync" />
+
+@code {
+    private static readonly (string Value, string Label)[] Types = { ("", "All"), ("password", "Password"), ("url", "URL"), ("pii", "PII") };
+
+    private List<SavedReport>? _items;
+    private string _type = "";
+    private string _search = "";
+    private Guid? _editId;
+    private Guid? _deleteId;
+    private string _editTitle = "";
+    private string _editNote = "";
+
+    protected override Task OnInitializedAsync() => LoadAsync();
+
+    private async Task LoadAsync() => _items = await Api.GetReportsAsync(_type, _search);
+
+    private Task SetType(string type)
+    {
+        _type = type;
+        return LoadAsync();
+    }
+
+    private Task SearchAsync() => LoadAsync();
+
+    private static string SourceLink(SavedReport r) => r.Type switch
+    {
+        "url" => $"url-scan/{r.SourceId}",
+        "pii" => $"pii/{r.SourceId}",
+        _ => "password"
+    };
+
+    private void StartEdit(SavedReport r)
+    {
+        _editId = r.Id;
+        _editTitle = r.Title;
+        _editNote = r.Note ?? "";
+    }
+
+    private async Task SaveEditAsync(Guid id)
+    {
+        try
+        {
+            await Api.UpdateReportAsync(id, new UpdateReportRequest(_editTitle, _editNote));
+            _editId = null;
+            Toasts.Success("Report updated.");
+            await LoadAsync();
+        }
+        catch (ApiException ex)
+        {
+            Toasts.Error(ex.Message);
+        }
+    }
+
+    private async Task DeleteAsync()
+    {
+        if (_deleteId is { } id)
+        {
+            await Api.DeleteReportAsync(id);
+            _deleteId = null;
+            Toasts.Success("Report deleted.");
+            await LoadAsync();
+        }
+    }
+}

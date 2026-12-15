@@ -1,6 +1,36 @@
-@CyberGuard.Api_HostAddress = http://localhost:5042
+@host = http://localhost:5042
+@token = paste-access-token-here
 
-GET {{CyberGuard.Api_HostAddress}}/weatherforecast/
-Accept: application/json
+### Health (public)
+GET {{host}}/health
 
-###
+### Register
+POST {{host}}/api/v1/auth/register
+Content-Type: application/json
+
+{ "email": "demo@example.com", "password": "Str0ngPassw0rd", "displayName": "Demo" }
+
+### Login (native client: refresh token returned in the body)
+POST {{host}}/api/v1/auth/login
+Content-Type: application/json
+X-Client: native
+
+{ "email": "demo@example.com", "password": "Str0ngPassw0rd" }
+
+### Scan a URL
+POST {{host}}/api/v1/url-scans
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{ "url": "http://paypa1-secure-login.xyz/verify" }
+
+### Scan text for PII
+POST {{host}}/api/v1/pii-scans
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{ "text": "cnic 35202-1234567-1\ncard 4111 1111 1111 1111", "sourceLabel": "demo" }
+
+### Dashboard
+GET {{host}}/api/v1/dashboard
+Authorization: Bearer {{token}}

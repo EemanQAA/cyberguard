@@ -1,0 +1,184 @@
+@page "/url-scan"
+@page "/url-scan/{Id:guid}"
+@inject ApiClient Api
+@inject ToastService Toasts
+@inject NavigationManager Nav
+
+<PageTitle>URL / Phishing Scan - CyberGuard</PageTitle>
+<div class="page-head"><h1>URL / Phishing Scan</h1></div>
+
+<section class="card">
+    <form class="scan-bar" @onsubmit="ScanAsync" @onsubmit:preventDefault>
+        <input class="input" @bind="_url" placeholder="Paste a link, e.g. http://paypa1-secure-login.example.com/verify" maxlength="2048" aria-label="URL to scan" />
+        <button class="btn btn-primary" type="submit" disabled="@_busy">@(_busy ? "Scanning..." : "Scan URL")</button>
+    </form>
+    <p class="muted small">CyberGuard never opens the link. It checks the text of the URL with rules and a machine-learning model, and looks up where the server is.</p>
+    @if (_error is not null) {<p class="form-error" role="alert">@_error</p>}
+</section>
+
+@if (_scan is not null)
+{
+    <div class="grid two">
+        <section class="card">
+            <h2>Risk report</h2>
+            <div class="risk-head">
+                <span class="risk-score @_scan.RiskLabel.ToLowerInvariant()">@_scan.RiskScore</span><span class="muted">/ 100</span>
+                <RiskBadge Level="@_scan.RiskLabel" Label="@(_scan.RiskLabel.ToUpperInvariant() + " RISK")" />
+                @if (_scan.Verdict != "Unknown") {<RiskBadge Level="@_scan.Verdict" Label="@($"You marked: {_scan.Verdict}")" />}
+            </div>
+            <div class="meter"><div class="meter-fill @MeterCss" style="width:@(_scan.RiskScore)%"></div></div>
+            <p class="url-line" title="@_scan.Url">@_scan.Url</p>
+            <div class="score-split">
+                <div><small class="muted">Rules</small><strong>@_scan.HeuristicScore</strong></div>
+                <div><small class="muted">ML confidence</small><strong>@(_scan.MlProbability is null ? "n/a" : $"{_scan.MlProbability * 100:0}% phishing")</strong></div>
+                <div><small class="muted">Scorer</small><strong>@(_scan.RulesOnly ? "rules only" : _scan.ModelVersion)</strong></div>
+            </div>
+            <h3>Why this score</h3>
+            <ul class="reasons">
+                @foreach (var r in _scan.Reasons) {<li>@r</li>}
+            </ul>
+            <div class="row gap wrap">
+                <SaveReportButton Type="url" SourceId="_scan.Id" DefaultTitle="@($"URL scan: {Host}")" />
+                <button class="btn btn-ghost" @onclick="@(() => VerdictAsync("Safe"))">This is safe</button>
+                <button class="btn btn-ghost" @onclick="@(() => VerdictAsync("Phishing"))">This is phishing</button>
+                <button class="btn btn-ghost danger" @onclick="() => _confirmDelete = true">Delete</button>
+            </div>
+            <AiExplain Type="url" Id="_scan.Id" />
+        </section>
+
+        <section class="card">
+            <h2>Server location <small class="muted">(map)</small></h2>
+            @if (_scan.Latitude is { } lat && _scan.Longitude is { } lng)
+            {
+                <LeafletMap Latitude="lat" Longitude="lng" Popup="@($"{_scan.City}, {_scan.Country}")" />
+                <dl class="facts">
+                    <dt>IP</dt><dd>@_scan.Ip</dd>
+                    <dt>Location</dt><dd>@_scan.City, @_scan.Country</dd>
+                    <dt>ISP</dt><dd>@(_scan.Isp ?? "-")</dd>
+                    <dt>ASN</dt><dd>@(_scan.Asn ?? "-")</dd>
+                    <dt>Lat / Lng</dt><dd>@lat.ToString("0.00", CultureInfo.InvariantCulture), @lng.ToString("0.00", CultureInfo.InvariantCulture)</dd>
+                </dl>
+            }
+            else
+            {
+                <Empty Text="@(_scan.Ip is null ? "Location unavailable: the host name did not resolve." : $"Location unavailable for {_scan.Ip}.")" IconName="map" />
+            }
+        </section>
+    </div>
+}
+
+<section class="card">
+    <h2>Recent scans</h2>
+    @if (_list is null)
+    {
+        <Loading />
+    }
+    else if (_list.Items.Count == 0)
+    {
+        <Empty Text="No URLs scanned yet." IconName="link" />
+    }
+    else
+    {
+        <div class="table-wrap">
+            <table class="table">
+                <thead><tr><th>URL</th><th>Risk</th><th>Country</th><th>Verdict</th><th>Date</th></tr></thead>
+                <tbody>
+                    @foreach (var s in _list.Items)
+                    {
+                        <tr class="@(s.Id == _scan?.Id ? "selected" : "")">
+                            <td class="ellipsis"><a href="url-scan/@s.Id">@s.Url</a></td>
+                            <td><RiskBadge Level="@s.RiskLabel" Label="@($"{s.RiskScore} {s.RiskLabel}")" /></td>
+                            <td>@(s.Country ?? "-")</td>
+                            <td>@(s.Verdict == "Unknown" ? "-" : s.Verdict)</td>
+                            <td>@s.ScannedAt.ToLocalTime().ToString("dd MMM, HH:mm")</td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+        <Pager Page="_list.Page" TotalPages="_list.TotalPages" PageChanged="LoadListAsync" />
+    }
+</section>
+
+<Confirm @bind-Visible="_confirmDelete" Title="Delete this scan?" Message="The scan and any saved report linked to it will be removed." OnConfirm="DeleteAsync" />
+
+@code {
+    [Parameter] public Guid? Id { get; set; }
+
+    private string _url = "";
+    private bool _busy;
+    private bool _confirmDelete;
+    private string? _error;
+    private UrlScan? _scan;
+    private PagedResult<UrlScanListItem>? _list;
+
+    private string Host => Uri.TryCreate(_scan?.Url, UriKind.Absolute, out var u) ? u.Host : _scan?.Url ?? "";
+    private string MeterCss => _scan?.RiskLabel switch { "High" => "bad", "Medium" => "fair", _ => "good" };
+
+    protected override async Task OnParametersSetAsync()
+    {
+        _error = null;
+        if (Id is { } id && _scan?.Id != id)
+        {
+            try
+            {
+                _scan = await Api.GetUrlScanAsync(id); // US-15: reloads stored data, no rescan
+            }
+            catch (ApiException ex)
+            {
+                _error = ex.Message;
+                _scan = null;
+            }
+        }
+        else if (Id is null)
+        {
+            _scan = null;
+        }
+
+        _list ??= await Api.GetUrlScansAsync();
+    }
+
+    private async Task LoadListAsync(int page) => _list = await Api.GetUrlScansAsync(page);
+
+    private async Task ScanAsync()
+    {
+        if (string.IsNullOrWhiteSpace(_url)) return;
+        _busy = true;
+        _error = null;
+        try
+        {
+            _scan = await Api.ScanUrlAsync(_url.Trim());
+            if (_scan.RiskScore >= 70) Toasts.Error("High-risk link. An alert was added to your Alerts.");
+            Nav.NavigateTo($"url-scan/{_scan.Id}", replace: false);
+            await LoadListAsync(1);
+        }
+        catch (ApiException ex)
+        {
+            _error = ex.Message;
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private async Task VerdictAsync(string verdict)
+    {
+        if (_scan is null) return;
+        await Api.SetVerdictAsync(_scan.Id, verdict);
+        _scan = _scan with { Verdict = verdict };
+        Toasts.Success($"Thanks. Marked as {verdict}; reviewed labels help retrain the model.");
+        await LoadListAsync(_list?.Page ?? 1);
+    }
+
+    private async Task DeleteAsync()
+    {
+        if (_scan is null) return;
+        await Api.DeleteUrlScanAsync(_scan.Id);
+        _confirmDelete = false;
+        _scan = null;
+        Toasts.Success("Scan deleted.");
+        Nav.NavigateTo("url-scan");
+        await LoadListAsync(1);
+    }
+}

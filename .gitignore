@@ -22,3 +22,7 @@ Thumbs.db
 ## ML (Sprint 3+)
 ml/data/
 *.onnx
+
+## The shipped phishing model IS committed (it is part of the API)
+!src/CyberGuard.Infrastructure/MachineLearning/models/*.onnx
+!ml/artifacts/*.onnx

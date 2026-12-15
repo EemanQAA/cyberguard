@@ -2,9 +2,11 @@ using CyberGuard.Application.Abstractions;
 using CyberGuard.Application.Features.PiiScans;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 
 namespace CyberGuard.Api.Controllers;
 
+/// <summary>PII / secret scans (UC-06, US-17 to US-19). Request bodies here are never logged (NFR-02).</summary>
 [ApiController]
 [Authorize]
 [Route("api/v1/pii-scans")]
@@ -24,10 +26,12 @@ public class PiiScansController : ControllerBase
         Ok(await _service.ListAsync(_currentUser.UserId, page, pageSize, ct));
 
     [HttpPost]
+    [EnableRateLimiting("scans")]
+    [RequestSizeLimit(256 * 1024)] // 100 KB of text, JSON-escaped
     public async Task<IActionResult> Scan(ScanTextRequest request, CancellationToken ct)
     {
         var result = await _service.ScanAsync(_currentUser.UserId, request, ct);
-        return StatusCode(StatusCodes.Status201Created, result);
+        return CreatedAtAction(nameof(Get), new { id = result.Id }, result);
     }
 
     [HttpGet("{id:guid}")]

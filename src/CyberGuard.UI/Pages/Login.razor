@@ -1,0 +1,102 @@
+@page "/login"
+@layout AuthLayout
+@inject AuthSession Auth
+@inject NavigationManager Nav
+@inject ToastService Toasts
+
+<PageTitle>Sign in - CyberGuard</PageTitle>
+
+<div class="auth-card card">
+    <div class="auth-brand">
+        <Logo Size="44" />
+        <h1>CyberGuard</h1>
+        <p class="muted">Your personal security toolkit</p>
+    </div>
+
+    <div class="tabs" role="tablist">
+        <button role="tab" class="tab @(_register ? "" : "active")" @onclick="() => Switch(false)">Login</button>
+        <button role="tab" class="tab @(_register ? "active" : "")" @onclick="() => Switch(true)">Register</button>
+    </div>
+
+    <form @onsubmit="SubmitAsync" @onsubmit:preventDefault>
+        @if (_register)
+        {
+            <label class="field">Display name
+                <input class="input" @bind="_name" maxlength="50" autocomplete="nickname" placeholder="e.g. Zoya" />
+            </label>
+        }
+        <label class="field">Email
+            <input class="input" type="email" @bind="_email" required autocomplete="email" placeholder="student@example.com" />
+        </label>
+        <label class="field">Password
+            <input class="input" type="password" @bind="_password" required autocomplete="@(_register ? "new-password" : "current-password")" />
+        </label>
+        @if (_register)
+        {
+            <p class="hint">At least 10 characters with an upper-case letter, a lower-case letter and a digit.</p>
+        }
+        @if (_error is not null) {<p class="form-error" role="alert">@_error</p>}
+        <button class="btn btn-primary btn-block" type="submit" disabled="@_busy">@(_busy ? "Please wait..." : _register ? "Create account" : "Sign in")</button>
+    </form>
+
+    <p class="center muted small">
+        @if (_register) {<span>Already registered? <a href="" @onclick="() => Switch(false)" @onclick:preventDefault>Sign in</a></span>}
+        else {<span>No account yet? <a href="" @onclick="() => Switch(true)" @onclick:preventDefault>Create one</a></span>}
+    </p>
+</div>
+
+@code {
+    [SupplyParameterFromQuery] public string? ReturnUrl { get; set; }
+
+    private bool _register;
+    private bool _busy;
+    private string _email = "";
+    private string _password = "";
+    private string _name = "";
+    private string? _error;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await Auth.InitialiseAsync();
+        if (Auth.IsAuthenticated) Nav.NavigateTo(SafeReturnUrl);
+    }
+
+    private string SafeReturnUrl =>
+        string.IsNullOrEmpty(ReturnUrl) || ReturnUrl.Contains("://") || ReturnUrl.StartsWith("//") || ReturnUrl.StartsWith("login") ? "" : ReturnUrl;
+
+    private void Switch(bool register)
+    {
+        _register = register;
+        _error = null;
+    }
+
+    private async Task SubmitAsync()
+    {
+        _busy = true;
+        _error = null;
+        try
+        {
+            if (_register)
+            {
+                await Auth.RegisterAsync(_email.Trim(), _password, string.IsNullOrWhiteSpace(_name) ? null : _name.Trim());
+                Toasts.Success("Account created. Signing you in...");
+            }
+
+            await Auth.LoginAsync(_email.Trim(), _password);
+            _password = "";
+            Nav.NavigateTo(SafeReturnUrl);
+        }
+        catch (ApiException ex)
+        {
+            _error = ex.Message;
+        }
+        catch (HttpRequestException)
+        {
+            _error = "Cannot reach the CyberGuard server. Check your connection and try again.";
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+}

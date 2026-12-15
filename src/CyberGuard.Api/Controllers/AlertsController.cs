@@ -8,6 +8,7 @@ namespace CyberGuard.Api.Controllers;
 
 public record SetAlertStatusRequest(AlertStatus Status);
 
+/// <summary>Alerts and notifications (UC-09, US-23, US-24).</summary>
 [ApiController]
 [Authorize]
 [Route("api/v1/alerts")]
@@ -23,8 +24,11 @@ public class AlertsController : ControllerBase
     }
 
     [HttpGet]
-    public async Task<IActionResult> List([FromQuery] AlertStatus? status, CancellationToken ct) =>
-        Ok(await _service.ListAsync(_currentUser.UserId, status, ct));
+    public async Task<IActionResult> List([FromQuery] AlertStatus? status, [FromQuery] AlertSeverity? severity, CancellationToken ct) =>
+        Ok(await _service.ListAsync(_currentUser.UserId, status, severity, ct));
+
+    [HttpGet("summary")]
+    public async Task<IActionResult> Summary(CancellationToken ct) => Ok(await _service.SummaryAsync(_currentUser.UserId, ct));
 
     [HttpPatch("{id:guid}/status")]
     public async Task<IActionResult> SetStatus(Guid id, SetAlertStatusRequest request, CancellationToken ct) =>

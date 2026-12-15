@@ -1,0 +1,92 @@
+@page "/history"
+@inject ApiClient Api
+@inject IJSRuntime JS
+@inject ToastService Toasts
+
+<PageTitle>Scan History - CyberGuard</PageTitle>
+<div class="page-head">
+    <h1>Scan History</h1>
+    <button class="btn btn-ghost" @onclick="ExportAsync" disabled="@_exporting"><Icon Name="download" Size="16" /> Export CSV</button>
+</div>
+
+<section class="card">
+    <div class="filters wrap">
+        <select class="input select" @bind="_type" @bind:after="() => LoadAsync(1)" aria-label="Tool">
+            <option value="">All tools</option>
+            <option value="password">Password</option>
+            <option value="url">URL scan</option>
+            <option value="pii">PII scan</option>
+        </select>
+        <select class="input select" @bind="_risk" @bind:after="() => LoadAsync(1)" aria-label="Risk">
+            <option value="">Any risk</option>
+            <option value="High">High</option>
+            <option value="Medium">Medium</option>
+            <option value="Low">Low</option>
+        </select>
+        <label class="inline-field">From <input class="input" type="date" @bind="_from" @bind:after="() => LoadAsync(1)" /></label>
+        <label class="inline-field">To <input class="input" type="date" @bind="_to" @bind:after="() => LoadAsync(1)" /></label>
+    </div>
+
+    @if (_page is null)
+    {
+        <Loading />
+    }
+    else if (_page.Items.Count == 0)
+    {
+        <Empty Text="No scans match these filters." IconName="clock" />
+    }
+    else
+    {
+        <div class="table-wrap">
+            <table class="table">
+                <thead><tr><th>Tool</th><th>Summary</th><th>Risk</th><th>Date</th></tr></thead>
+                <tbody>
+                    @foreach (var h in _page.Items)
+                    {
+                        <tr>
+                            <td>@DashboardPage.ToolName(h.Type)</td>
+                            <td class="ellipsis"><a href="@DashboardPage.Link(h)">@h.Summary</a></td>
+                            <td><RiskBadge Level="@h.RiskLabel" /></td>
+                            <td>@h.When.ToLocalTime().ToString("dd MMM yyyy, HH:mm")</td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+        <div class="row between">
+            <span class="muted small">@_page.TotalCount result(s)</span>
+            <Pager Page="_page.Page" TotalPages="_page.TotalPages" PageChanged="LoadAsync" />
+        </div>
+    }
+</section>
+
+@code {
+    private PagedResult<HistoryItem>? _page;
+    private string _type = "";
+    private string _risk = "";
+    private DateTime? _from;
+    private DateTime? _to;
+    private bool _exporting;
+
+    protected override Task OnInitializedAsync() => LoadAsync(1);
+
+    private async Task LoadAsync(int page) => _page = await Api.GetHistoryAsync(_type, _from, _to, _risk, page);
+
+    private async Task ExportAsync()
+    {
+        _exporting = true;
+        try
+        {
+            var bytes = await Api.DownloadAsync(Api.HistoryExportUrl(_type, _from, _to, _risk));
+            await JS.InvokeVoidAsync("cyberguardDownload", $"cyberguard-history-{DateTime.Now:yyyyMMdd}.csv", Convert.ToBase64String(bytes));
+        }
+        catch (Exception ex) when (ex is ApiException or JSException)
+        {
+            Toasts.Error("Export failed: " + ex.Message);
+        }
+        finally
+        {
+            _exporting = false;
+        }
+    }
+}

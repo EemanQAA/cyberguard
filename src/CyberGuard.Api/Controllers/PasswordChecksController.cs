@@ -5,6 +5,7 @@ using Microsoft.AspNetCore.Mvc;
 
 namespace CyberGuard.Api.Controllers;
 
+/// <summary>Saved password-check summaries (UC-04, US-07, US-08). The password itself is never accepted.</summary>
 [ApiController]
 [Authorize]
 [Route("api/v1/password-checks")]
@@ -27,7 +28,7 @@ public class PasswordChecksController : ControllerBase
     public async Task<IActionResult> Save(SavePasswordCheckRequest request, CancellationToken ct)
     {
         var result = await _service.SaveAsync(_currentUser.UserId, request, ct);
-        return StatusCode(StatusCodes.Status201Created, result);
+        return CreatedAtAction(nameof(Get), new { id = result.Id }, result);
     }
 
     [HttpGet("{id:guid}")]

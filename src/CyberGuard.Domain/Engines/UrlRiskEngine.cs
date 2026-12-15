@@ -8,7 +8,7 @@ namespace CyberGuard.Domain.Engines;
 
 public record UrlRiskReason(string Code, string Message, int Weight);
 
-public record UrlRiskResult(int Score, IReadOnlyList<UrlRiskReason> Reasons)
+public record UrlRiskResult(int Score, IReadOnlyList<UrlRiskReason> Reasons, string? ImpersonatedBrand = null)
 {
     public string Label => Score switch
     {
@@ -35,12 +35,38 @@ public static class UrlRiskEngine
         "paypal.com", "google.com", "microsoft.com",
         "apple.com", "amazon.com", "facebook.com",
         "instagram.com", "netflix.com",
-        "bankofamerica.com"
+        "bankofamerica.com",
+        // Pakistani banks, wallets and shops (design doc 9.8: local brands)
+        "hbl.com", "meezanbank.com", "easypaisa.com.pk",
+        "jazzcash.com.pk", "ubl.com.pk", "daraz.pk"
+    };
+
+    /// <summary>Brand token -> country where the real brand hosts its sites (brand/country mismatch rule).</summary>
+    public static readonly IReadOnlyDictionary<string, string> BrandHomeCountry = new Dictionary<string, string>
+    {
+        ["paypal"] = "United States", ["google"] = "United States", ["microsoft"] = "United States",
+        ["apple"] = "United States", ["amazon"] = "United States", ["facebook"] = "United States",
+        ["instagram"] = "United States", ["netflix"] = "United States", ["bankofamerica"] = "United States",
+        ["hbl"] = "Pakistan", ["meezanbank"] = "Pakistan", ["meezan"] = "Pakistan", ["easypaisa"] = "Pakistan",
+        ["jazzcash"] = "Pakistan", ["ubl"] = "Pakistan", ["daraz"] = "Pakistan"
+    };
+
+    private static readonly string[] Shorteners =
+    {
+        "bit.ly", "tinyurl.com", "t.co", "goo.gl", "is.gd", "cutt.ly", "rb.gy", "ow.ly", "shorturl.at", "tiny.cc"
+    };
+
+    private static readonly string[] FreeHosting =
+    {
+        "firebaseapp.com", "web.app", "000webhostapp.com", "weebly.com", "godaddysites.com",
+        "glitch.me", "repl.co", "wixsite.com", "blogspot.com", "ipfs.io", "infura-ipfs.io",
+        "cloudflare-ipfs.com", "pages.dev", "workers.dev", "ngrok.io", "ngrok-free.app"
     };
 
     private static readonly string[] SuspiciousTlds =
     {
-        ".zip", ".xyz", ".top"
+        ".zip", ".xyz", ".top", ".tk", ".ml", ".ga", ".cf", ".gq", ".club", ".work",
+        ".click", ".link", ".rest", ".fit", ".loan", ".country", ".mov", ".cam", ".icu"
     };
 
     public static UrlRiskResult Evaluate(string rawUrl)
@@ -186,13 +212,74 @@ public static class UrlRiskEngine
                 15));
         }
 
+        // Rule 12: URL shorteners hide the real destination
+        if (Shorteners.Any(d => host == d || host.EndsWith("." + d, StringComparison.Ordinal)))
+        {
+            reasons.Add(new UrlRiskReason(
+                "shortener",
+                "Uses a link shortener that hides the real destination.",
+                15));
+        }
+
+        // Rule 13: free hosting / IPFS gateways are heavily abused by phishing kits
+        if (FreeHosting.Any(d => host == d || host.EndsWith("." + d, StringComparison.Ordinal)))
+        {
+            reasons.Add(new UrlRiskReason(
+                "free-hosting",
+                "Hosted on a free site builder or IPFS gateway often used for phishing.",
+                15));
+        }
+
+        // Rule 14: many hyphens in the host (e.g. secure-login-account-update.com)
+        if (!isIpHost && host.Count(c => c == '-') >= 3)
+        {
+            reasons.Add(new UrlRiskReason(
+                "many-hyphens",
+                "Domain contains many hyphens.",
+                10));
+        }
+
+        // Rule 15: explicit non-standard port
+        if (!uri.IsDefaultPort)
+        {
+            reasons.Add(new UrlRiskReason(
+                "non-standard-port",
+                $"Uses a non-standard port ({uri.Port}).",
+                10));
+        }
+
+        // Rule 16: brand name used inside an unrelated domain (hbl-secure-verify.com)
+        var registeredName = RegisteredName(host);
+        var brandToken = isIpHost ? null : host
+            .Split('.', '-')
+            .FirstOrDefault(token => BrandHomeCountry.ContainsKey(token) && token != registeredName);
+
+        if (brandToken != null && typosquat == null && impersonatedBrand == null)
+        {
+            reasons.Add(new UrlRiskReason(
+                "brand-in-domain",
+                $"Uses the brand name \"{brandToken}\" on a domain the brand does not own.",
+                30));
+        }
+
+        var imitated = BrandTokenOf(typosquat) ?? BrandTokenOf(impersonatedBrand) ?? brandToken;
+
         // Calculate final score (maximum 100)
         int score = Math.Min(
             100,
             reasons.Sum(reason => reason.Weight));
 
-        return new UrlRiskResult(score, reasons);
+        return new UrlRiskResult(score, reasons, imitated);
     }
+
+    private static string RegisteredName(string host)
+    {
+        var registered = UrlFeatureExtractor.RegisteredDomain(host);
+        return registered.Split('.')[0];
+    }
+
+    private static string? BrandTokenOf(string? brandDomain) =>
+        brandDomain?.Split('.')[0];
 
     private static bool IsCloseTyposquat(
         string host,

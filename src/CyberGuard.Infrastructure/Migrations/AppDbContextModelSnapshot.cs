@@ -54,7 +54,8 @@ namespace CyberGuard.Infrastructure.Migrations
 
                     b.HasKey("Id");
 
-                    b.HasIndex("UserId", "Status");
+                    b.HasIndex("UserId", "Status")
+                        .HasFilter("\"Status\" <> 2");
 
                     b.ToTable("Alerts");
                 });
@@ -107,11 +108,27 @@ namespace CyberGuard.Infrastructure.Migrations
                         .HasColumnType("uuid")
                         .HasDefaultValueSql("gen_random_uuid()");
 
+                    b.Property<string>("Algorithm")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
                     b.Property<DateTimeOffset>("CreatedAt")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<string>("FileSha256")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
                     b.Property<bool>("IsActive")
                         .HasColumnType("boolean");
+
+                    b.Property<string>("MetricsJson")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<double?>("Threshold")
+                        .HasColumnType("double precision");
 
                     b.Property<string>("Version")
                         .IsRequired()
@@ -123,6 +140,9 @@ namespace CyberGuard.Infrastructure.Migrations
                     b.HasIndex("IsActive")
                         .IsUnique()
                         .HasFilter("\"IsActive\" = true");
+
+                    b.HasIndex("Version")
+                        .IsUnique();
 
                     b.ToTable("ModelVersions");
                 });
@@ -140,10 +160,33 @@ namespace CyberGuard.Infrastructure.Migrations
                     b.Property<double>("EntropyBits")
                         .HasColumnType("double precision");
 
+                    b.Property<bool>("HasDigit")
+                        .HasColumnType("boolean");
+
+                    b.Property<bool>("HasMinLength")
+                        .HasColumnType("boolean");
+
+                    b.Property<bool>("HasSymbol")
+                        .HasColumnType("boolean");
+
+                    b.Property<bool>("HasUpperAndLower")
+                        .HasColumnType("boolean");
+
+                    b.Property<string>("LengthBucket")
+                        .IsRequired()
+                        .HasMaxLength(8)
+                        .HasColumnType("character varying(8)");
+
                     b.Property<bool>("MatchedCommonOrWordlist")
                         .HasColumnType("boolean");
 
+                    b.Property<bool>("NoRepeatedPatterns")
+                        .HasColumnType("boolean");
+
                     b.Property<int>("Rating")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("Score")
                         .HasColumnType("integer");
 
                     b.Property<Guid>("UserId")
@@ -153,7 +196,10 @@ namespace CyberGuard.Infrastructure.Migrations
 
                     b.HasIndex("UserId", "CheckedAt");
 
-                    b.ToTable("PasswordChecks");
+                    b.ToTable("PasswordChecks", t =>
+                        {
+                            t.HasCheckConstraint("CK_PasswordChecks_Score", "\"Score\" BETWEEN 0 AND 100");
+                        });
                 });
 
             modelBuilder.Entity("CyberGuard.Domain.Entities.PiiScan", b =>
@@ -163,6 +209,9 @@ namespace CyberGuard.Infrastructure.Migrations
                         .HasColumnType("uuid")
                         .HasDefaultValueSql("gen_random_uuid()");
 
+                    b.Property<int>("CharacterCount")
+                        .HasColumnType("integer");
+
                     b.Property<int>("FindingCount")
                         .HasColumnType("integer");
 
@@ -170,8 +219,15 @@ namespace CyberGuard.Infrastructure.Migrations
                         .IsRequired()
                         .HasColumnType("text");
 
+                    b.Property<int>("RiskLevel")
+                        .HasColumnType("integer");
+
                     b.Property<DateTimeOffset>("ScannedAt")
                         .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("SourceLabel")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
 
                     b.Property<Guid>("UserId")
                         .HasColumnType("uuid");
@@ -236,13 +292,22 @@ namespace CyberGuard.Infrastructure.Migrations
                         .HasColumnType("timestamp with time zone");
 
                     b.Property<string>("Note")
-                        .HasColumnType("text");
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)");
 
                     b.Property<Guid?>("PasswordCheckId")
                         .HasColumnType("uuid");
 
                     b.Property<Guid?>("PiiScanId")
                         .HasColumnType("uuid");
+
+                    b.Property<string>("Title")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
 
                     b.Property<Guid?>("UrlScanId")
                         .HasColumnType("uuid");
@@ -258,7 +323,7 @@ namespace CyberGuard.Infrastructure.Migrations
 
                     b.HasIndex("UrlScanId");
 
-                    b.HasIndex("UserId");
+                    b.HasIndex("UserId", "UpdatedAt");
 
                     b.ToTable("SavedReports", t =>
                         {
@@ -273,8 +338,14 @@ namespace CyberGuard.Infrastructure.Migrations
                         .HasColumnType("uuid")
                         .HasDefaultValueSql("gen_random_uuid()");
 
+                    b.Property<int>("HeuristicScore")
+                        .HasColumnType("integer");
+
                     b.Property<Guid?>("IpGeolocationId")
                         .HasColumnType("uuid");
+
+                    b.Property<double?>("MlProbability")
+                        .HasColumnType("double precision");
 
                     b.Property<Guid>("ModelVersionId")
                         .HasColumnType("uuid");
@@ -285,6 +356,9 @@ namespace CyberGuard.Infrastructure.Migrations
 
                     b.Property<int>("RiskScore")
                         .HasColumnType("integer");
+
+                    b.Property<bool>("RulesOnly")
+                        .HasColumnType("boolean");
 
                     b.Property<DateTimeOffset>("ScannedAt")
                         .HasColumnType("timestamp with time zone");
@@ -300,6 +374,9 @@ namespace CyberGuard.Infrastructure.Migrations
                     b.Property<int>("Verdict")
                         .HasColumnType("integer");
 
+                    b.Property<DateTimeOffset?>("VerdictAt")
+                        .HasColumnType("timestamp with time zone");
+
                     b.HasKey("Id");
 
                     b.HasIndex("IpGeolocationId");
@@ -310,6 +387,8 @@ namespace CyberGuard.Infrastructure.Migrations
 
                     b.ToTable("UrlScans", t =>
                         {
+                            t.HasCheckConstraint("CK_UrlScans_HeuristicScore", "\"HeuristicScore\" BETWEEN 0 AND 100");
+
                             t.HasCheckConstraint("CK_UrlScans_RiskScore", "\"RiskScore\" BETWEEN 0 AND 100");
                         });
                 });
@@ -325,15 +404,16 @@ namespace CyberGuard.Infrastructure.Migrations
                         .HasColumnType("timestamp with time zone");
 
                     b.Property<string>("Category")
-                        .HasColumnType("text");
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
 
                     b.Property<Guid>("UserId")
                         .HasColumnType("uuid");
 
                     b.Property<string>("Word")
                         .IsRequired()
-                        .HasMaxLength(100)
-                        .HasColumnType("character varying(100)");
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
 
                     b.HasKey("Id");
 
@@ -358,6 +438,13 @@ namespace CyberGuard.Infrastructure.Migrations
 
                     b.Property<DateTimeOffset>("CreatedAt")
                         .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("DisplayName")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)")
+                        .HasDefaultValue("");
 
                     b.Property<string>("Email")
                         .HasMaxLength(256)

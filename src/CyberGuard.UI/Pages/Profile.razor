@@ -1,0 +1,134 @@
+@page "/profile"
+@inject ApiClient Api
+@inject AuthSession Auth
+@inject ToastService Toasts
+@inject NavigationManager Nav
+
+<PageTitle>Profile - CyberGuard</PageTitle>
+<div class="page-head"><h1>Profile</h1></div>
+
+<div class="grid two">
+    <section class="card">
+        <h2>Your details</h2>
+        <label class="field">Display name<input class="input" @bind="_name" maxlength="50" /></label>
+        <label class="field">Email<input class="input" type="email" @bind="_email" /></label>
+        @if (!string.Equals(_email.Trim(), Auth.User?.Email, StringComparison.OrdinalIgnoreCase))
+        {
+            <label class="field">Current password (needed to change email)<input class="input" type="password" @bind="_currentForEmail" autocomplete="current-password" /></label>
+        }
+        <button class="btn btn-primary" disabled="@_busy" @onclick="SaveProfileAsync">Save changes</button>
+        <p class="muted small">Member since @Auth.User?.CreatedAt.ToLocalTime().ToString("dd MMM yyyy")</p>
+    </section>
+
+    <section class="card">
+        <h2>Change password</h2>
+        <label class="field">Current password<input class="input" type="password" @bind="_current" autocomplete="current-password" /></label>
+        <label class="field">New password<input class="input" type="password" @bind="_new" autocomplete="new-password" /></label>
+        <p class="hint">At least 10 characters with upper case, lower case and a digit. Other devices are signed out.</p>
+        <button class="btn btn-primary" disabled="@_busy" @onclick="ChangePasswordAsync">Change password</button>
+    </section>
+</div>
+
+<section class="card danger-zone">
+    <h2>Delete account</h2>
+    <p>This permanently removes your account and every scan, report, alert and wordlist entry you created.</p>
+    <button class="btn btn-danger" @onclick="() => _confirmDelete = true">Delete my account</button>
+</section>
+
+<section class="card">
+    <h2>About the phishing model</h2>
+    @if (_model is null) {<Loading />}
+    else
+    {
+        <dl class="facts">
+            <dt>Scorer</dt><dd>@(_model.IsAvailable ? $"{_model.Version} ({_model.Algorithm})" : "Rules only (model not loaded)")</dd>
+            <dt>Hybrid weights</dt><dd>@((_model.MlWeight * 100).ToString("0"))% model + @(((1 - _model.MlWeight) * 100).ToString("0"))% rules</dd>
+            @if (_model.IsAvailable && _model.Metrics.ValueKind == System.Text.Json.JsonValueKind.Object)
+            {
+                @foreach (var key in new[] { "roc_auc", "pr_auc", "precision", "recall", "f1" })
+                {
+                    @if (_model.Metrics.TryGetProperty(key, out var v))
+                    {
+                        <dt>Test @key.Replace("_", "-").ToUpperInvariant()</dt><dd>@v.GetDouble().ToString("0.000", CultureInfo.InvariantCulture)</dd>
+                    }
+                }
+            }
+        </dl>
+    }
+</section>
+
+<Confirm @bind-Visible="_confirmDelete" Title="Delete your account?" ConfirmText="Delete forever" Busy="_busy"
+         Message="Enter your password to confirm. This cannot be undone." OnConfirm="DeleteAccountAsync">
+    <input class="input" type="password" @bind="_deletePassword" placeholder="Password" autocomplete="current-password" aria-label="Password" />
+</Confirm>
+
+@code {
+    private string _name = "";
+    private string _email = "";
+    private string _currentForEmail = "";
+    private string _current = "";
+    private string _new = "";
+    private string _deletePassword = "";
+    private bool _busy;
+    private bool _confirmDelete;
+    private ModelInfo? _model;
+
+    protected override async Task OnInitializedAsync()
+    {
+        var me = await Api.GetProfileAsync();
+        _name = me.DisplayName;
+        _email = me.Email;
+        _model = await Api.GetModelInfoAsync();
+    }
+
+    private async Task RunAsync(Func<Task> action, string success)
+    {
+        _busy = true;
+        try
+        {
+            await action();
+            Toasts.Success(success);
+        }
+        catch (ApiException ex)
+        {
+            Toasts.Error(ex.Message);
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private Task SaveProfileAsync() => RunAsync(async () =>
+    {
+        var updated = await Api.UpdateProfileAsync(new UpdateProfileRequest(_name, _email, _currentForEmail));
+        _currentForEmail = "";
+        Auth.SetUser(updated);
+    }, "Profile saved.");
+
+    private Task ChangePasswordAsync() => RunAsync(async () =>
+    {
+        await Api.ChangePasswordAsync(new ChangePasswordRequest(_current, _new));
+        _current = _new = "";
+    }, "Password changed.");
+
+    private async Task DeleteAccountAsync()
+    {
+        _busy = true;
+        try
+        {
+            await Api.DeleteAccountAsync(new DeleteAccountRequest(_deletePassword));
+            await Auth.ClearAsync();
+            Nav.NavigateTo("login");
+        }
+        catch (ApiException ex)
+        {
+            Toasts.Error(ex.Message);
+        }
+        finally
+        {
+            _busy = false;
+            _deletePassword = "";
+        }
+    }
+}

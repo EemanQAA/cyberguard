@@ -9,6 +9,18 @@ on:
 jobs:
   build-and-test:
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: cyberguard
+          POSTGRES_PASSWORD: ci_only
+          POSTGRES_DB: cyberguard_test
+        ports: [ "5432:5432" ]
+        options: >-
+          --health-cmd "pg_isready -U cyberguard" --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      CYBERGUARD_TEST_DB: "Host=localhost;Port=5432;Database=cyberguard_test;Username=cyberguard;Password=ci_only"
     steps:
       - uses: actions/checkout@v4
 
@@ -17,15 +29,27 @@ jobs:
         with:
           dotnet-version: 8.0.x
 
+      # The MAUI host needs the MAUI workload and Windows/Android SDKs, so CI builds the
+      # solution filter without it.
       - name: Restore
-        run: dotnet restore CyberGuard.sln
+        run: dotnet restore CyberGuard.Ci.slnf
 
       - name: Build
-        run: dotnet build CyberGuard.sln --no-restore -c Release
+        run: dotnet build CyberGuard.Ci.slnf --no-restore -c Release
 
-      - name: Test
-        run: dotnet test CyberGuard.sln --no-build -c Release --verbosity normal
-        continue-on-error: true # flip to false once tests/CyberGuard.UnitTests has real tests (Sprint 2)
+      - name: Unit tests (engines, feature parity, architecture)
+        run: dotnet test tests/CyberGuard.UnitTests --no-build -c Release --verbosity normal
+
+      - name: Integration tests (API + PostgreSQL)
+        run: dotnet test tests/CyberGuard.IntegrationTests --no-build -c Release --verbosity normal
+
+  docker-image:
+    needs: build-and-test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build Docker image
+        run: docker build -f src/CyberGuard.Api/Dockerfile -t cyberguard-api:ci .
 
   migrate-database:
     needs: build-and-test
@@ -41,8 +65,10 @@ jobs:
 
       - name: Install dotnet-ef
         run: dotnet tool install --global dotnet-ef --version "8.*"
+
       - name: Restore dependencies
-        run: dotnet restore
+        run: dotnet restore CyberGuard.Ci.slnf
+
       - name: Apply EF Core migrations to Supabase
         env:
           ConnectionStrings__Default: ${{ secrets.SUPABASE_DB_CONNECTION }}

@@ -1,0 +1,16 @@
+<span class="badge @Css">@Text</span>
+@code {
+    [Parameter] public string? Level { get; set; }
+    [Parameter] public string? Label { get; set; }
+
+    private string Text => Label ?? (Level switch { "High" => "High risk", "Medium" => "Medium", "Low" => "Low", _ => Level ?? "" });
+
+    private string Css => (Level ?? "").ToLowerInvariant() switch
+    {
+        "high" or "weak" or "phishing" => "badge-high",
+        "medium" or "fair" => "badge-medium",
+        "low" or "strong" or "safe" => "badge-low",
+        "info" => "badge-info",
+        _ => "badge-neutral"
+    };
+}

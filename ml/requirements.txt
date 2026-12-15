@@ -1,0 +1,8 @@
+numpy>=1.26
+pandas>=2.1
+scikit-learn>=1.4
+lightgbm>=4.3
+optuna>=3.6
+onnx>=1.16
+onnxmltools>=1.12
+onnxruntime>=1.18

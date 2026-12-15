@@ -1,0 +1,10 @@
+<div class="empty">
+    <Icon Name="@IconName" Size="28" />
+    <p>@Text</p>
+    @ChildContent
+</div>
+@code {
+    [Parameter] public string Text { get; set; } = "Nothing here yet.";
+    [Parameter] public string IconName { get; set; } = "shield";
+    [Parameter] public RenderFragment? ChildContent { get; set; }
+}

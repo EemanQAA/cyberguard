@@ -1,0 +1,136 @@
+@page "/wordlist"
+@inject ApiClient Api
+@inject ToastService Toasts
+@inject PasswordWordlistCache Cache
+
+<PageTitle>Wordlist Manager - CyberGuard</PageTitle>
+<div class="page-head"><h1>Custom Wordlist Manager</h1></div>
+
+<section class="card">
+    <p class="muted">Add personal words (names, city, pet, team). The password checker flags any password built on them, including look-alike spellings such as @("@") for a, 0 for o and 3 for e.</p>
+    <form class="row gap wrap" @onsubmit="AddAsync" @onsubmit:preventDefault>
+        <input class="input grow" @bind="_word" @bind:event="oninput" maxlength="64" placeholder="New word (3-64 characters)" aria-label="New word" />
+        <select class="input select" @bind="_category" aria-label="Category">
+            @foreach (var c in _categories) {<option value="@c">@c</option>}
+        </select>
+        <button class="btn btn-primary" type="submit" disabled="@(_word.Trim().Length < 3)">Add word</button>
+    </form>
+    @if (_error is not null) {<p class="form-error">@_error</p>}
+</section>
+
+<section class="card">
+    <div class="filters">
+        <input class="input search" placeholder="Search by prefix" @bind="_search" @bind:event="oninput" @onkeyup="LoadAsync" aria-label="Search words" />
+        <select class="input select" @bind="_filterCategory" @bind:after="LoadAsync" aria-label="Filter by category">
+            <option value="">All categories</option>
+            @foreach (var c in _categories) {<option value="@c">@c</option>}
+        </select>
+    </div>
+
+    @if (_items is null)
+    {
+        <Loading />
+    }
+    else if (_items.Count == 0)
+    {
+        <Empty Text="Your wordlist is empty." IconName="list" />
+    }
+    else
+    {
+        <div class="table-wrap">
+            <table class="table">
+                <thead><tr><th>Word</th><th>Category</th><th>Added</th><th></th></tr></thead>
+                <tbody>
+                    @foreach (var w in _items)
+                    {
+                        <tr>
+                            @if (_editId == w.Id)
+                            {
+                                <td><input class="input input-sm" @bind="_editWord" maxlength="64" aria-label="Word" /></td>
+                                <td><select class="input input-sm" @bind="_editCategory">@foreach (var c in _categories) {<option value="@c">@c</option>}</select></td>
+                                <td>@w.AddedAt.ToLocalTime().ToString("dd MMM yyyy")</td>
+                                <td class="actions"><button class="link" @onclick="() => SaveEditAsync(w.Id)">Save</button><button class="link" @onclick="() => _editId = null">Cancel</button></td>
+                            }
+                            else
+                            {
+                                <td><code>@w.Word</code></td>
+                                <td><span class="tag">@w.Category</span></td>
+                                <td>@w.AddedAt.ToLocalTime().ToString("dd MMM yyyy")</td>
+                                <td class="actions"><button class="link" @onclick="() => StartEdit(w)">Edit</button><button class="link danger" @onclick="() => DeleteAsync(w.Id)">Delete</button></td>
+                            }
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+        <p class="muted small">@_items.Count word(s)</p>
+    }
+</section>
+
+@code {
+    private List<WordlistEntry>? _items;
+    private List<string> _categories = new() { "Other" };
+    private string _word = "";
+    private string _category = "Name";
+    private string _search = "";
+    private string _filterCategory = "";
+    private string? _error;
+    private Guid? _editId;
+    private string _editWord = "";
+    private string _editCategory = "";
+
+    protected override async Task OnInitializedAsync()
+    {
+        _categories = await Api.GetWordlistCategoriesAsync();
+        _category = _categories.FirstOrDefault() ?? "Other";
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync() => _items = await Api.GetWordlistAsync(_search, _filterCategory);
+
+    private async Task AddAsync()
+    {
+        _error = null;
+        try
+        {
+            await Api.AddWordAsync(new WordlistEntryRequest(_word.Trim(), _category));
+            Toasts.Success($"Added \"{_word.Trim()}\".");
+            _word = "";
+            Cache.Invalidate();
+            await LoadAsync();
+        }
+        catch (ApiException ex)
+        {
+            _error = ex.Message;
+        }
+    }
+
+    private void StartEdit(WordlistEntry w)
+    {
+        _editId = w.Id;
+        _editWord = w.Word;
+        _editCategory = w.Category ?? "Other";
+    }
+
+    private async Task SaveEditAsync(Guid id)
+    {
+        try
+        {
+            await Api.UpdateWordAsync(id, new WordlistEntryRequest(_editWord.Trim(), _editCategory));
+            _editId = null;
+            Cache.Invalidate();
+            await LoadAsync();
+        }
+        catch (ApiException ex)
+        {
+            Toasts.Error(ex.Message);
+        }
+    }
+
+    private async Task DeleteAsync(Guid id)
+    {
+        await Api.DeleteWordAsync(id);
+        Cache.Invalidate();
+        await LoadAsync();
+    }
+}

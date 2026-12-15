@@ -1,0 +1,115 @@
+@inherits LayoutComponentBase
+@implements IDisposable
+@inject AuthSession Auth
+@inject NavigationManager Nav
+@inject ApiClient Api
+
+@if (!_ready)
+{
+    <div class="splash"><Logo Size="48" /><p>Loading CyberGuard...</p></div>
+}
+else if (Auth.IsAuthenticated)
+{
+    <div class="shell @(_menuOpen ? "menu-open" : "")">
+        <aside class="sidebar" aria-label="Main navigation">
+            <a class="brand" href=""><Logo Size="26" /><span>CyberGuard</span></a>
+            <nav @onclick="() => _menuOpen = false">
+                <NavLink class="nav-item" href="" Match="NavLinkMatch.All"><Icon Name="grid" /> Dashboard</NavLink>
+                <NavLink class="nav-item" href="password"><Icon Name="key" /> Password Checker</NavLink>
+                <NavLink class="nav-item" href="url-scan"><Icon Name="link" /> URL / Phishing Scan</NavLink>
+                <NavLink class="nav-item" href="pii"><Icon Name="eye" /> PII / Secret Scan</NavLink>
+                <NavLink class="nav-item" href="reports"><Icon Name="bookmark" /> Saved Reports</NavLink>
+                <NavLink class="nav-item" href="alerts"><Icon Name="bell" /> Alerts @if (_newAlerts > 0) {<span class="pill">@_newAlerts</span>}</NavLink>
+                <NavLink class="nav-item" href="wordlist"><Icon Name="list" /> Wordlist Manager</NavLink>
+                <NavLink class="nav-item" href="history"><Icon Name="clock" /> Scan History</NavLink>
+                <NavLink class="nav-item" href="assistant"><Icon Name="spark" /> AI Assistant</NavLink>
+                <NavLink class="nav-item" href="profile"><Icon Name="user" /> Profile</NavLink>
+            </nav>
+            <div class="sidebar-foot">Privacy first: passwords never leave this device.</div>
+        </aside>
+        <div class="main">
+            <header class="topbar">
+                <button class="icon-btn menu-btn" aria-label="Open menu" @onclick="() => _menuOpen = !_menuOpen"><Icon Name="menu" /></button>
+                <div class="topbar-title">@Auth.User!.DisplayName</div>
+                <div class="topbar-actions">
+                    <a class="icon-btn" href="alerts" aria-label="Alerts"><Icon Name="bell" />@if (_newAlerts > 0) {<span class="dot"></span>}</a>
+                    <span class="avatar" title="@Auth.User!.Email">@Initials</span>
+                    <button class="btn btn-ghost btn-sm" @onclick="LogoutAsync">Log out</button>
+                </div>
+            </header>
+            <main class="content">
+                <ErrorBoundary @ref="_boundary">
+                    <ChildContent>@Body</ChildContent>
+                    <ErrorContent Context="ex">
+                        <div class="card error-card"><h2>Something went wrong</h2><p>@ex.Message</p>
+                            <button class="btn btn-primary" @onclick="Recover">Try again</button></div>
+                    </ErrorContent>
+                </ErrorBoundary>
+            </main>
+        </div>
+    </div>
+}
+
+@code {
+    private bool _ready;
+    private bool _menuOpen;
+    private int _newAlerts;
+    private ErrorBoundary? _boundary;
+
+    private string Initials => string.Concat((Auth.User?.DisplayName ?? "?").Split(' ', StringSplitOptions.RemoveEmptyEntries).Take(2).Select(p => char.ToUpperInvariant(p[0])));
+
+    protected override async Task OnInitializedAsync()
+    {
+        Auth.Changed += OnAuthChanged;
+        Nav.LocationChanged += OnLocationChanged;
+        await Auth.InitialiseAsync();
+        _ready = true;
+        if (!Auth.IsAuthenticated)
+        {
+            Nav.NavigateTo("login?returnUrl=" + Uri.EscapeDataString(Nav.ToBaseRelativePath(Nav.Uri)));
+            return;
+        }
+
+        await RefreshAlertCountAsync();
+    }
+
+    private async Task RefreshAlertCountAsync()
+    {
+        try
+        {
+            _newAlerts = (await Api.GetAlertSummaryAsync()).New;
+        }
+        catch (Exception)
+        {
+            _newAlerts = 0;
+        }
+
+        StateHasChanged();
+    }
+
+    private void OnLocationChanged(object? sender, LocationChangedEventArgs e)
+    {
+        _boundary?.Recover();
+        if (Auth.IsAuthenticated) _ = InvokeAsync(RefreshAlertCountAsync);
+    }
+
+    private void OnAuthChanged() => InvokeAsync(() =>
+    {
+        if (_ready && !Auth.IsAuthenticated) Nav.NavigateTo("login");
+        StateHasChanged();
+    });
+
+    private void Recover() => _boundary?.Recover();
+
+    private async Task LogoutAsync()
+    {
+        await Auth.LogoutAsync();
+        Nav.NavigateTo("login");
+    }
+
+    public void Dispose()
+    {
+        Auth.Changed -= OnAuthChanged;
+        Nav.LocationChanged -= OnLocationChanged;
+    }
+}

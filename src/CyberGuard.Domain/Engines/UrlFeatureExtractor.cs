@@ -307,11 +307,33 @@ public static class UrlFeatureExtractor
     }
 
     /// <summary>
-    /// Canonical form the model scores: the registered domain only (design doc 9.3,
-    /// shortcut removal - every legitimate URL in PhiUSIIL is a bare https://www home page).
-    /// The heuristic rules judge the scheme, subdomains, path and query instead.
+    /// Canonical form of a URL that the model scores (design doc 9.3, shortcut removal): the
+    /// scheme and a leading "www." are removed, the host is lower-cased, the fragment is
+    /// dropped and a lone trailing "/" is removed. "HTTPS://www.Example.com/a?x=1#top" becomes
+    /// "example.com/a?x=1". Must match model_input() in ml/features.py exactly. The scheme is
+    /// judged by the heuristic rules instead.
     /// </summary>
-    public static string ModelInput(string rawUrl) => RegisteredDomain(Parse(rawUrl).Host);
+    public static string ModelInput(string rawUrl)
+    {
+        var s = rawUrl.Trim(TrimChars);
+        var idx = s.IndexOf("://", StringComparison.Ordinal);
+        if (idx >= 0) s = s[(idx + 3)..];
+
+        var cut = s.Length;
+        foreach (var ch in "/?#")
+        {
+            var p = s.IndexOf(ch);
+            if (p >= 0 && p < cut) cut = p;
+        }
+
+        var host = AsciiLower(s[..cut]);
+        var rest = s[cut..];
+        if (host.StartsWith("www.", StringComparison.Ordinal)) host = host[4..];
+        var hash = rest.IndexOf('#');
+        if (hash >= 0) rest = rest[..hash];
+        if (rest == "/") rest = "";
+        return host + rest;
+    }
 
     /// <summary>The 24 features the ONNX model receives for <paramref name="rawUrl"/>.</summary>
     public static float[] ExtractForModel(string rawUrl, UrlFeatureStats? stats = null) =>

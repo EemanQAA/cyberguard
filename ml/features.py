@@ -284,13 +284,33 @@ def extract(url: str, stats: FeatureStats) -> list:
 
 
 def model_input(url: str) -> str:
-    """Canonical form the model scores: the registered domain only (design doc 9.3,
-    shortcut removal). Every legitimate URL in PhiUSIIL is a bare 'https://www.<domain>'
-    home page, so features of the scheme, 'www.', subdomains, path or query would only
-    teach the model that shortcut (any URL with a path became 'phishing' in the first
-    run). The model therefore judges the domain itself, and the heuristic rules (40% of
-    the hybrid score) judge everything else in the URL."""
-    return registered_domain(parse_url(url).host)
+    """Canonical form of a URL that the model scores (design doc 9.3, shortcut removal).
+
+    The scheme and a leading "www." are removed, the host is lower-cased, the fragment is
+    dropped and a lone trailing "/" is removed:
+        "HTTPS://www.Example.com/a/b?x=1#top" -> "example.com/a/b?x=1"
+    Reason: in PhiUSIIL every legitimate URL is "https://www.<domain>", and in the second
+    dataset no URL has a scheme at all, so http/https/www would only teach the model where a
+    row came from. The scheme is judged by the heuristic rules instead.
+    """
+    s = _trim(url)
+    idx = s.find("://")
+    if idx >= 0:
+        s = s[idx + 3:]
+    cut = len(s)
+    for ch in "/?#":
+        p = s.find(ch)
+        if 0 <= p < cut:
+            cut = p
+    host, rest = _ascii_lower(s[:cut]), s[cut:]
+    if host.startswith("www."):
+        host = host[4:]
+    hash_pos = rest.find("#")
+    if hash_pos >= 0:
+        rest = rest[:hash_pos]
+    if rest == "/":
+        rest = ""
+    return host + rest
 
 
 def extract_for_model(url: str, stats: FeatureStats) -> list:

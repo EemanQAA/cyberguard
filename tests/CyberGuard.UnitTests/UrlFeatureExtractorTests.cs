@@ -75,10 +75,14 @@ public class UrlFeatureExtractorTests
         Assert.Equal(expected, UrlFeatureExtractor.RegisteredDomain(host));
     }
 
-    [Fact]
-    public void ModelInput_IsTheRegisteredDomainOnly()
+    [Theory]
+    [InlineData("HTTPS://www.Example.com/a/b?x=1#top", "example.com/a/b?x=1")]
+    [InlineData("https://www.github.com/", "github.com")]
+    [InlineData("abreurealty.com/", "abreurealty.com")]
+    [InlineData("http://paypa1.xyz:8080/login", "paypa1.xyz:8080/login")]
+    public void ModelInput_DropsSchemeWwwFragmentAndLoneSlash(string raw, string expected)
     {
-        Assert.Equal("github.com", UrlFeatureExtractor.ModelInput("https://www.github.com/EemanQAA/cyberguard?tab=1"));
+        Assert.Equal(expected, UrlFeatureExtractor.ModelInput(raw));
     }
 
     [Fact]

@@ -30,11 +30,11 @@ from sklearn.model_selection import GroupShuffleSplit, StratifiedGroupKFold
 from sklearn.pipeline import make_pipeline
 from sklearn.preprocessing import StandardScaler
 
-from features import (FEATURE_NAMES, extract_all, fit_fold_stats, model_input)
+from features import (FEATURE_NAMES, extract, extract_all, fit_fold_stats, model_input, parse_url, registered_domain)
 
 SEED = 42
 VERSION = "lgbm-v1"
-INPUT = "registered_domain"
+INPUT = "canonical_url"
 
 
 def metrics(y, p, thr):
@@ -70,6 +70,7 @@ def pick_threshold(y, p, min_recall=0.95):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--data", default="data/PhiUSIIL_Phishing_URL_Dataset.csv")
+    ap.add_argument("--extra", default="data/malicious_urls_dataNN.csv")
     ap.add_argument("--out", default="artifacts")
     ap.add_argument("--trials", type=int, default=60)
     ap.add_argument("--folds", type=int, default=5)
@@ -79,22 +80,28 @@ def main():
     out.mkdir(parents=True, exist_ok=True)
     t0 = time.time()
 
-    # 1 Clean -------------------------------------------------------------------
-    df = pd.read_csv(args.data, usecols=["URL", "label"])
+    # 1 Clean + combine the two datasets ------------------------------------------
+    # PhiUSIIL alone has only bare "https://www.<domain>" legitimate URLs, so a second dataset
+    # whose legitimate AND phishing URLs have real paths is added (see docs/ML_EVALUATION.md).
+    frames = []
+    phi = pd.read_csv(args.data, usecols=["URL", "label"])
+    frames.append(pd.DataFrame({"URL": phi["URL"].astype(str), "y": 1 - phi["label"], "source": "PhiUSIIL"}))
+    if args.extra and Path(args.extra).exists():
+        extra = pd.read_csv(args.extra)  # columns: url,label (1 = malicious)
+        frames.append(pd.DataFrame({"URL": extra["url"].astype(str), "y": extra["label"].astype(int), "source": "MaliciousURLs"}))
+    df = pd.concat(frames, ignore_index=True)
     n_raw = len(df)
-    df["URL"] = df["URL"].astype(str).str.strip()
-    df = df[df["URL"] != ""].drop_duplicates("URL").reset_index(drop=True)
-    df["y"] = 1 - df["label"]  # dataset: 1 = legitimate -> ours: 1 = phishing
-    # The model scores the registered domain (features.model_input). Collapse URLs to one
-    # row per domain and drop domains that carry both labels (e.g. shared hosting).
-    df["domain"] = df["URL"].map(model_input)
-    df = df[df["domain"] != ""]
-    conflict = df.groupby("domain")["y"].nunique()
+    df["URL"] = df["URL"].str.strip()
+    df = df[df["URL"] != ""]
+    df["canon"] = df["URL"].map(model_input)
+    df = df[df["canon"].str.len() > 3]
+    conflict = df.groupby("canon")["y"].nunique()
     n_conflict = int((conflict > 1).sum())
-    df = df[df["domain"].map(conflict) == 1].drop_duplicates("domain").reset_index(drop=True)
-    groups = df["domain"].values
+    df = df[df["canon"].map(conflict) == 1].drop_duplicates("canon").reset_index(drop=True)
+    groups = df["canon"].map(lambda c: registered_domain(parse_url(c).host)).values
     y = df["y"].values.astype(int)
-    print(f"rows {n_raw} -> {len(df)} unique domains ({n_conflict} mixed-label domains dropped); phishing share {y.mean():.3f}")
+    print(f"rows {n_raw} -> {len(df)} unique canonical URLs ({n_conflict} with conflicting labels dropped); "
+          f"phishing share {y.mean():.3f}; by source {df.groupby('source')['y'].agg(['count','mean']).round(3).to_dict()}")
 
     # 2 Grouped split 70/15/15 ---------------------------------------------------
     gss = GroupShuffleSplit(n_splits=1, test_size=0.30, random_state=SEED)
@@ -106,15 +113,15 @@ def main():
     print(f"split train {len(tr)} / val {len(va)} / test {len(te)}")
 
     # 3 Features (stats from the training fold only) -----------------------------
-    stats = fit_fold_stats(df["domain"].values[tr], y[tr])
-    X = extract_all(df["URL"].values, stats)
+    stats = fit_fold_stats(df["canon"].values[tr], y[tr])
+    X = np.array([extract(c, stats) for c in df["canon"].values], dtype=np.float64).astype(np.float32)
     print(f"features done in {time.time() - t0:.0f}s")
 
     # 4 Baselines ---------------------------------------------------------------
     lr = make_pipeline(StandardScaler(), LogisticRegression(max_iter=2000, class_weight="balanced"))
     lr.fit(X[tr], y[tr])
     p_lr = lr.predict_proba(X[va])[:, 1]
-    rf = RandomForestClassifier(n_estimators=200, n_jobs=-1, random_state=SEED, class_weight="balanced")
+    rf = RandomForestClassifier(n_estimators=100, n_jobs=-1, random_state=SEED, class_weight="balanced")
     rf.fit(X[tr], y[tr])
     p_rf = rf.predict_proba(X[va])[:, 1]
     baselines = {"logistic_regression": metrics(y[va], p_lr, 0.5),
@@ -197,6 +204,36 @@ def main():
     test_metrics = metrics(y[te], cal_te, threshold)
     test_metrics_recall95 = metrics(y[te], cal_te, threshold_recall95)
     lr_test = metrics(y[te], lr.predict_proba(X[te])[:, 1], 0.5)
+    rf_test = metrics(y[te], rf.predict_proba(X[te])[:, 1], 0.5)
+    by_source = {}
+    for src in df["source"].unique():
+        m = (df["source"].values[te] == src)
+        if m.sum() > 100 and len(set(y[te][m])) == 2:
+            by_source[src] = metrics(y[te][m], cal_te[m], threshold)
+
+    # Real-world sanity check on hand-picked links (not used for training or tuning)
+    sanity_urls = {
+        "https://github.com/EemanQAA/cyberguard": 0,
+        "https://en.wikipedia.org/wiki/Phishing": 0,
+        "https://www.daraz.pk/products/samsung-galaxy-a15-i456.html": 0,
+        "https://stackoverflow.com/questions/11227809/why-is-processing-a-sorted-array-faster": 0,
+        "https://docs.microsoft.com/en-us/dotnet/core/introduction": 0,
+        "https://www.hbl.com/personal/cards": 0,
+        "https://www.youtube.com/watch?v=dQw4w9WgXcQ": 0,
+        "https://eemanqamar13.atlassian.net/jira/software/projects/SCRUM/boards/1": 0,
+        "http://paypa1-secure-login.xyz/verify/account": 1,
+        "http://192.168.4.20/hbl/login.php": 1,
+        "https://secure-hbl-account-update.com/signin": 1,
+        "https://metamask-usa-walet.godaddysites.com/": 1,
+        "http://easypaisa-reward.top/claim.php?id=88": 1,
+        "https://caseid1008934573489573489.firebaseapp.com/login": 1,
+    }
+    from features import extract_for_model
+    sx = np.array([extract_for_model(u, stats) for u in sanity_urls], dtype=np.float32)
+    sp = iso.predict(final.predict_proba(sx)[:, 1])
+    sanity = [{"url": u, "label": int(l), "p_phishing": round(float(p), 3)} for (u, l), p in zip(sanity_urls.items(), sp)]
+    for r in sanity:
+        print(f"  {r['p_phishing']:.3f}  {'PHISH' if r['label'] else 'legit'}  {r['url']}")
 
     # latency of one-row inference (python side, indicative only)
     t1 = time.perf_counter()
@@ -236,6 +273,7 @@ def main():
         "pr_auc>=0.97": test_metrics["pr_auc"] >= 0.97,
         "brier<=0.05": test_metrics["brier"] <= 0.05,
         "beats_lr_by_2_f1_points": test_metrics["f1"] - lr_test["f1"] >= 0.02,
+        "beats_rf": test_metrics["pr_auc"] >= rf_test["pr_auc"],
         "model_size<=5MB": onnx_path.stat().st_size <= 5 * 1024 * 1024,
     }
 
@@ -251,7 +289,7 @@ def main():
         "stats": stats.to_json(),
         "metrics": test_metrics,
         "onnx_sha256": hashlib.sha256(onnx_path.read_bytes()).hexdigest(),
-        "dataset": "PhiUSIIL Phishing URL Dataset (UCI id 967, CC BY 4.0)",
+        "dataset": "PhiUSIIL (UCI id 967, CC BY 4.0) + Malicious URL dataset (faizann24, via github.com/bhattsameer/Malicious-URL-Detection-using-Machine-Learning)",
     }
     (out / "metadata.json").write_text(json.dumps(metadata, indent=1))
 
@@ -262,14 +300,17 @@ def main():
     (out / "parity_vectors.json").write_text(json.dumps(parity))
 
     report = {
-        "rows_raw": n_raw, "unique_domains": int(len(df)), "mixed_label_domains_dropped": n_conflict,
+        "rows_raw": n_raw, "unique_urls": int(len(df)), "conflicting_labels_dropped": n_conflict,
+        "rows_by_source": {k: int(v) for k, v in df["source"].value_counts().items()},
         "split": {"train": int(len(tr)), "val": int(len(va)), "test": int(len(te))},
         "optuna": {"trials": len(study.trials), "folds": args.folds, "tune_rows": int(len(tune_idx)),
                    "best_cv_pr_auc": round(study.best_value, 4), "best_params": best},
         "best_iteration": int(final.best_iteration_ or 0),
-        "baselines_val": baselines, "logistic_regression_test": lr_test,
+        "baselines_val": baselines, "logistic_regression_test": lr_test, "random_forest_test": rf_test,
+        "test_by_source": by_source, "sanity_check": sanity,
         "test": test_metrics, "threshold": threshold,
         "test_at_recall95_threshold": test_metrics_recall95, "threshold_recall95": threshold_recall95,
+        "run2_domain_only_model_replaced": {"test": {"roc_auc": 0.781, "pr_auc": 0.632, "precision": 0.593, "recall": 0.521, "f1": 0.555}},
         "run1_full_url_model_rejected": {
             "note": "First run used features of the full URL. Test F1 0.9949, PR-AUC 0.998, but is_https had "
                     "permutation importance 0.21 and every URL with a path scored ~1.0 (e.g. github.com/<repo>, "

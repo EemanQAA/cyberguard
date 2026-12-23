@@ -10,7 +10,7 @@ public sealed class ModelMetadata
     [JsonPropertyName("version")] public string Version { get; init; } = "";
     [JsonPropertyName("algorithm")] public string Algorithm { get; init; } = "";
     [JsonPropertyName("feature_names")] public List<string> FeatureNames { get; init; } = new();
-    [JsonPropertyName("model_input")] public string ModelInput { get; init; } = "registered_domain";
+    [JsonPropertyName("model_input")] public string ModelInput { get; init; } = "canonical_url";
     [JsonPropertyName("threshold")] public double Threshold { get; init; }
     [JsonPropertyName("calibration")] public CalibrationTable Calibration { get; init; } = new();
     [JsonPropertyName("stats")] public StatsJson Stats { get; init; } = new();

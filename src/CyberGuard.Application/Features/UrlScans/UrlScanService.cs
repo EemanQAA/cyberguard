@@ -103,7 +103,8 @@ public class UrlScanService : IUrlScanService
         if (!_cache.TryGetValue(cacheKey, out Analysis? analysis) || analysis is null)
         {
             analysis = await AnalyseAsync(url, ct);
-            _cache.Set(cacheKey, analysis, TimeSpan.FromHours(1));
+            // A failed location lookup is often a slow network; cache it briefly so a rescan can retry.
+            _cache.Set(cacheKey, analysis, analysis.Geo is null ? TimeSpan.FromSeconds(30) : TimeSpan.FromHours(1));
         }
 
         Guid? geoId = null;
@@ -200,7 +201,7 @@ public class UrlScanService : IUrlScanService
 
             var w = Math.Clamp(_scoring.MlWeight, 0, 1);
             risk = (int)Math.Min(100, Math.Round(w * 100 * p + (1 - w) * rules.Score, MidpointRounding.AwayFromZero) + bonus);
-            reasons.Add($"ML model ({_model.Version}): {Math.Round(p * 100)}% likely phishing based on the domain name.");
+            reasons.Add($"ML model ({_model.Version}): {Math.Round(p * 100)}% likely phishing based on the text of the URL.");
         }
         else
         {

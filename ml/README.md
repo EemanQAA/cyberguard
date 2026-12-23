@@ -6,11 +6,11 @@
 | `train.py` | Clean → grouped split → features → baselines → LightGBM with Optuna → isotonic calibration → threshold → test evaluation → ONNX export |
 | `requirements.txt` | Python packages |
 | `artifacts/` | Output of the last run: `phishing_v1.onnx`, `metadata.json`, `parity_vectors.json`, `evaluation_report.json` |
-| `data/` | Put `PhiUSIIL_Phishing_URL_Dataset.csv` here. It is not committed (CC BY 4.0, 56 MB) |
+| `data/` | `PhiUSIIL_Phishing_URL_Dataset.csv` (UCI 967) and `malicious_urls_dataNN.csv` (`data/dataNN.csv` from github.com/bhattsameer/Malicious-URL-Detection-using-Machine-Learning). Not committed |
 
 ```bash
 pip install -r requirements.txt
-python train.py --trials 60 --folds 5 --tune-rows 60000
+python train.py --trials 30 --folds 3 --tune-rows 60000
 ```
 
 To publish a new model:

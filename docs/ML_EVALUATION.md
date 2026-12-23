@@ -2,95 +2,120 @@
 
 Owner: Zoya Khalid (ML training), Maha Amber (C# integration). Design doc Section 9.
 
-Re-create every number here with `cd ml && python train.py --trials 60 --folds 5 --tune-rows 60000`.
-That command reads the dataset, trains the model and writes `ml/artifacts/`. A run takes about 10 minutes on a laptop CPU.
+To reproduce every number here, run `cd ml && python train.py --trials 30 --folds 3 --tune-rows 60000` (about 35 minutes on a laptop CPU).
 
-## 1. Data
+## 1. Summary
+
+| Version | Data | Test F1 | Test ROC-AUC | Works on real links? |
+|---|---|---|---|---|
+| Run 1 (rejected) | PhiUSIIL, full URL | 0.995 | 0.998 | **No**: every link with a path scored ~100% phishing |
+| Run 2 (replaced) | PhiUSIIL, domain only | 0.555 | 0.781 | Partly |
+| **Run 3 (shipped, `lgbm-v1`)** | **PhiUSIIL + Malicious URLs dataset, canonical URL** | **0.739** | **0.931** | **Yes**: 13 of 14 hand-picked links correct |
+
+## 2. Why the first model was rejected (the shortcut)
+
+In PhiUSIIL, **every legitimate URL is a bare `https://www.<domain>` home page**: 100% use https, 100% use www, and none has a path. Run 1 used the full URL and looked perfect (F1 0.995). But it had only learned "a URL with a path is phishing":
+
+- `is_https` alone carried more importance than every other feature combined.
+- Real pages such as `github.com/EemanQAA/cyberguard` and `en.wikipedia.org/wiki/Phishing` scored about 100% phishing.
+
+The design doc (9.3) asks for this shortcut check, and Run 1 failed it.
+
+## 3. The fix: a second dataset and a canonical URL
+
+1. **More realistic data.** We added the public Malicious URL dataset, 388,000 URLs from github.com/bhattsameer/Malicious-URL-Detection-using-Machine-Learning. Here 87% of legitimate URLs and 98% of malicious URLs have a real path. Both datasets supply both classes, so the model cannot learn "which dataset is this row from".
+2. **Canonical URL.** Before computing features, the scheme and a leading `www.` are removed, the host is lower-cased, and the fragment and a lone trailing `/` are dropped. For example, `HTTPS://www.Example.com/a?x=1#top` becomes `example.com/a?x=1`. This removes the remaining https/www shortcut; the heuristic rules (40% of the final score) still judge the scheme. The same step is coded in `ml/features.py` (`model_input`) and `UrlFeatureExtractor.ModelInput`, and the parity test checks that they agree.
+
+## 4. Data and pipeline
 
 | Item | Value |
 |---|---|
-| Dataset | PhiUSIIL Phishing URL Dataset, UCI id 967, CC BY 4.0 (Prasad & Chandra, 2023) |
-| Rows in the file | 235,795 URLs |
-| After cleaning | 171,339 unique registered domains (243 domains with both labels were dropped) |
-| Phishing share | 25.1% |
-| Split | 70 / 15 / 15, grouped by registered domain: train 119,937, validation 25,701, test 25,701 |
-| Leakage check | The script asserts that no domain appears in both the training and test sets |
+| Rows | 624,242 URLs; 613,417 unique after canonicalisation (50 with conflicting labels dropped) |
+| Sources | PhiUSIIL 232,243 (42% phishing) + Malicious URLs 381,174 (10% malicious) |
+| Overall phishing share | 21.9% |
+| Split | 70 / 15 / 15, grouped by registered domain (no domain in both training and test): 436,898 / 84,816 / 91,703 |
+| Features | The 24 URL features of design doc Table 17, on the canonical URL; TLD rate and character probabilities come from the training fold only |
+| Baselines | Logistic regression (scaled, class-balanced); random forest (100 trees) |
+| Model | LightGBM, tuned with Optuna (30 TPE trials, MedianPruner, 3-fold StratifiedGroupKFold on 60,000 rows, PR-AUC objective); best CV PR-AUC 0.818; refit on the full training fold with early stopping (best iteration 2,184) |
+| Calibration | Isotonic regression on the validation set |
+| Threshold | 0.433 (F1-optimal on validation) |
+| Export | ONNX (opset 15, 7.8 MB); ONNX and LightGBM agree to within 7e-7 |
 
-## 2. The shortcut problem and what we changed (design doc 9.3)
-
-**First run (rejected).** We computed the 24 features on the full URL, as the design doc planned. On paper the test results were excellent: F1 0.995, PR-AUC 0.998, precision 1.00, recall 0.99.
-
-The shortcut check showed why. In PhiUSIIL, **every legitimate URL is a bare `https://www.<domain>` home page**: 100% use https, 100% use www, and none has a path. The model had learned "a URL with a path is phishing". For example:
-
-- `is_https` had permutation importance 0.21, more than every other feature combined.
-- Real links such as `https://github.com/EemanQAA/cyberguard`, `https://en.wikipedia.org/wiki/Phishing` and `https://docs.microsoft.com/en-us/dotnet/` all scored about 100% phishing.
-
-A model like that looks perfect in the notebook and is useless in the app, so we did not ship it.
-
-**Final model.** The model now scores only the registered domain: `https://login.paypal.com.evil.co.uk/x?y=1` becomes `evil.co.uk`. Both `ml/features.py` (`model_input`) and `UrlFeatureExtractor.ModelInput` apply this step, so training and serving use the same input. The heuristic rules carry 40% of the hybrid score, and they judge the parts of the URL that the dataset cannot teach: the scheme, the @ trick, subdomains, the path, keywords, the port, shorteners and free hosting.
-
-We kept the 24-feature specification of Table 17 unchanged so the Python and C# code stay in step. Features that are constant for a bare domain (path, query, https, port and so on) get zero importance, as the importance table below shows.
-
-## 3. Pipeline (Table 18)
-
-1. Clean the data, flip the labels so that 1 means phishing, and collapse it to one row per domain.
-2. Split 70 / 15 / 15 with GroupShuffleSplit, grouped by domain.
-3. Compute the 24 features. The TLD phishing rate and character probabilities come from the training fold only.
-4. Train two baselines: logistic regression (scaled, class-balanced) and a random forest with 200 trees.
-5. Tune LightGBM with Optuna: 60 TPE trials, MedianPruner, 5-fold StratifiedGroupKFold on 60,000 training rows, with mean PR-AUC as the objective. The best cross-validated PR-AUC was 0.653.
-6. Refit on the full training fold with early stopping on validation (best iteration 44), then measure permutation importance and fit isotonic calibration on validation.
-7. Pick the threshold on validation (see section 5).
-8. Evaluate once on the test set, then run the ablation.
-9. Export: ONNX (opset 15, 294 KB), `metadata.json` (threshold, calibration table, fold statistics, SHA-256) and 1,000 parity vectors. ONNX and LightGBM agree to within 1.3e-7.
-
-## 4. Results on the held-out test set (25,701 domains)
+## 5. Results on the held-out test set (91,703 URLs)
 
 | Model | ROC-AUC | PR-AUC | Precision | Recall | F1 | Brier |
 |---|---|---|---|---|---|---|
-| Logistic regression (threshold 0.5) | 0.773 | 0.635 | 0.556 | 0.518 | 0.536 | 0.178 |
-| **LightGBM + isotonic (threshold 0.326, shipped)** | **0.781** | **0.632** | **0.593** | **0.521** | **0.555** | **0.137** |
-| LightGBM at the recall ≥ 0.95 threshold (0.082) | 0.781 | 0.632 | 0.305 | 0.952 | 0.462 | 0.137 |
-| First run, full URL (rejected, shortcut) | 0.998 | 0.998 | 1.000 | 0.990 | 0.995 | 0.003 |
+| Logistic regression | 0.864 | 0.747 | 0.588 | 0.679 | 0.630 | 0.129 |
+| Random forest | 0.890 | 0.763 | 0.638 | 0.745 | 0.687 | 0.101 |
+| **LightGBM + isotonic (shipped)** | **0.931** | **0.836** | **0.758** | **0.722** | **0.739** | **0.072** |
 
-Confusion matrix of the shipped model: 16,937 true negatives, 2,313 false positives, 3,088 false negatives and 3,363 true positives.
+The shipped model beats logistic regression by 10.9 F1 points and the random forest by 5.2.
 
-Ablation: without the two learned statistics (TLD phishing rate and character probability), PR-AUC falls to 0.477. The TLD and the character mix of the domain carry most of the signal.
+- **Accuracy:** 0.900.
+- **Confusion matrix:** 69,517 true negatives, 4,148 false positives, 5,024 false negatives, 13,014 true positives.
+- **Recall-first operating point:** at threshold 0.109, recall reaches 0.933, with precision 0.410.
 
-The top permutation importances, measured as the drop in validation PR-AUC, are:
+**By source:**
+
+| Source | Precision | Recall | F1 | ROC-AUC |
+|---|---|---|---|---|
+| PhiUSIIL | 0.917 | 0.695 | 0.791 | 0.894 |
+| Malicious URLs | 0.577 | 0.775 | 0.662 | 0.946 |
+
+**Ablation:** without the two learned statistics (TLD rate and character probability), PR-AUC drops from 0.836 to 0.755.
+
+**Top permutation importances**, as the drop in validation PR-AUC:
 
 | Feature | Drop in PR-AUC |
 |---|---|
-| `tld_phish_rate` | 0.289 |
-| `char_prob` | 0.029 |
-| `num_hyphens` | 0.014 |
-| `digit_ratio` | 0.013 |
-| `char_continuation` | 0.010 |
-| `keyword_hits` | 0.006 |
+| `tld_phish_rate` | 0.194 |
+| `char_prob` | 0.058 |
+| `path_length` | 0.056 |
+| `num_subdomains` | 0.051 |
+| `digit_ratio` | 0.050 |
+| `path_segments` | 0.042 |
 
-Indicative inference latency is 0.9 ms per URL in Python. In .NET, the ONNX Runtime session is created once and reused.
+Path features now carry real signal, because both classes have paths.
 
-## 5. Acceptance targets (Table 20): honest status
+## 6. Real-world check (14 hand-picked links, not used in training)
+
+| URL | Truth | Model (calibrated) |
+|---|---|---|
+| github.com/EemanQAA/cyberguard | legit | 0.002 |
+| en.wikipedia.org/wiki/Phishing | legit | 0.007 |
+| daraz.pk/products/samsung-galaxy-a15-i456.html | legit | 0.014 |
+| stackoverflow.com/questions/11227809/... | legit | 0.002 |
+| docs.microsoft.com/en-us/dotnet/core/introduction | legit | 0.033 |
+| hbl.com/personal/cards | legit | 0.002 |
+| youtube.com/watch?v=... | legit | 0.001 |
+| eemanqamar13.atlassian.net/jira/software/projects/... | legit | 0.681 (wrong) |
+| paypa1-secure-login.xyz/verify/account | phishing | 1.000 |
+| 192.168.4.20/hbl/login.php | phishing | 0.998 |
+| secure-hbl-account-update.com/signin | phishing | 0.998 |
+| metamask-usa-walet.godaddysites.com | phishing | 0.954 |
+| easypaisa-reward.top/claim.php?id=88 | phishing | 0.998 |
+| caseid1008934573489573489.firebaseapp.com/login | phishing | 0.998 |
+
+The one miss is a long, digit-heavy path on a company subdomain. In the app, the hybrid score keeps it at Medium, not High, because the rules find no phishing signs.
+
+## 7. Acceptance targets (design doc Table 20)
 
 | Target | Result | Met? |
 |---|---|---|
-| Recall ≥ 0.95 | 0.952, but only at threshold 0.082, where precision drops to 0.305 | Only at that threshold |
-| Precision ≥ 0.93 | 0.593 | No |
-| F1 ≥ 0.94 | 0.555 | No |
-| PR-AUC ≥ 0.97 | 0.632 | No |
-| Brier ≤ 0.05 | 0.137 | No |
-| Beat logistic regression by 2 F1 points | +1.8 points (0.555 vs 0.536) | No, but close |
-| Model file ≤ 5 MB | 294 KB | Yes |
+| Recall ≥ 0.95 | 0.933 at the recall-first threshold | Close |
+| Precision ≥ 0.93 | 0.758 overall, 0.917 on PhiUSIIL | No |
+| F1 ≥ 0.94 | 0.739 | No |
+| PR-AUC ≥ 0.97 | 0.836 | No |
+| Brier ≤ 0.05 | 0.072 | No |
+| Beat logistic regression by 2 F1 points | +10.9 | Yes |
+| Model file ≤ 5 MB | 7.8 MB | No (2,184 trees; loads once at start-up) |
 
-The targets in Table 20 were written before the data was explored. A model that scores the domain name alone cannot reach them on PhiUSIIL. The only model that did reach them was the shortcut model, which failed on real links.
+The Table 20 targets came from published PhiUSIIL results, and those results rely on the shortcut shown above. On a harder, realistic test set where both classes have paths, this model is the honest best. It is also clearly better than both baselines.
 
-We therefore chose the following:
+In the app, the hybrid score `0.6 × model + 0.4 × rules` adds precision. A link is High (70 or more) only when the model and the rules agree, for example `paypa1-secure-login.xyz` scores 78 and `github.com/...` scores 0.
 
-- **Threshold.** Using the "recall ≥ 0.95" threshold would flag about 73% of legitimate domains, so the stored threshold is the F1-optimal one. The recall-0.95 point is still reported above.
-- **Hybrid score.** The rules supply the precision. A link only becomes High (70 or more) when the domain looks phishy and the rules find concrete signs. For example, `http://paypa1-secure-login.xyz/verify` scores 78, while `https://github.com/EemanQAA/cyberguard` scores 25.
-- **Weighting.** The 60/40 weights stay in configuration (`Scoring:MlWeight`), so they can be changed without a code change.
+## 8. Future work
 
-## 6. How to improve it (future work)
-
-- Add legitimate URLs that have real paths, from a crawl of popular sites, so the full-URL model can be trained without the shortcut.
-- Collect the users' reviewed "Safe" or "Phishing" verdicts (UC-12, stored on `UrlScans.Verdict`) and add them to the next training round.
-- Add domain-age and certificate features from WHOIS and certificate-transparency logs. These are known to work well, but they need network lookups.
+- Feed the users' "Safe" and "Phishing" verdicts (UC-12) back into training.
+- Add domain-age and TLS-certificate features (WHOIS, certificate transparency).
+- Use a smaller tree budget, or distil the model, to get it under 5 MB.

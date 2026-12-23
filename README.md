@@ -13,7 +13,7 @@ CyberGuard is one place to check a password, test a suspicious link for phishing
 | Password checker | Strength meter that runs **on the device**, so the password is never sent; save, view and delete results | Zoya |
 | Wordlist | Full CRUD for personal words; the checker also catches look-alikes (@ for a, 0 for o, 3 for e) | Zoya |
 | Scan history | One filterable UNION query across all tools, with CSV export | Zoya |
-| ML model | LightGBM trained on PhiUSIIL, tuned with Optuna, calibrated, exported to ONNX | Zoya |
+| ML model | LightGBM trained on PhiUSIIL + a second public URL dataset (613k URLs), tuned with Optuna, calibrated, exported to ONNX | Zoya |
 | URL scanner | 16 heuristic rules plus the ONNX model (hybrid score), DNS and IP geolocation, OpenStreetMap map, Safe/Phishing verdict | Maha |
 | PII scanner | 14 detectors (CNIC, Luhn-checked cards, API keys, JWTs, private keys and more), masked findings with line numbers | Erum |
 | Saved reports | Bookmark any result with a title and note; filter, search and edit | Erum |
@@ -93,16 +93,17 @@ The trained model ships in `src/CyberGuard.Infrastructure/MachineLearning/models
 ```bash
 cd ml
 pip install -r requirements.txt
-# put PhiUSIIL_Phishing_URL_Dataset.csv in ml/data/ (https://archive.ics.uci.edu/dataset/967)
-python train.py --trials 60 --folds 5 --tune-rows 60000
+# ml/data/PhiUSIIL_Phishing_URL_Dataset.csv  from https://archive.ics.uci.edu/dataset/967
+# ml/data/malicious_urls_dataNN.csv           = data/dataNN.csv from https://github.com/bhattsameer/Malicious-URL-Detection-using-Machine-Learning
+python train.py --trials 30 --folds 3 --tune-rows 60000
 ```
 
-There is also a manual GitHub Actions workflow, **Train phishing model**. Read **[docs/ML_EVALUATION.md](docs/ML_EVALUATION.md)** before the viva. It explains why we rejected the first "99.5% F1" model (a dataset shortcut) and gives the honest test results of the model we shipped.
+There is also a manual GitHub Actions workflow, **Train phishing model**. Read **[docs/ML_EVALUATION.md](docs/ML_EVALUATION.md)** before the viva. It explains why we rejected the first "99.5% F1" model (a dataset shortcut), how a second dataset fixed it, and the test results of the shipped model: F1 0.74, ROC-AUC 0.93, 13 of 14 real links correct.
 
 ## 4. Tests
 
 ```bash
-dotnet test tests/CyberGuard.UnitTests          # 79 tests, including the 1,000-URL Python/C# feature-parity gate
+dotnet test tests/CyberGuard.UnitTests          # 85 tests, including the 1,000-URL Python/C# feature-parity gate
 CYBERGUARD_TEST_DB="Host=localhost;Database=cyberguard_test;Username=...;Password=..." \
   dotnet test tests/CyberGuard.IntegrationTests  # 7 API tests against real PostgreSQL (skipped if the variable is not set)
 python tests/smoke/api_smoke_test.py http://localhost:5042   # 96 end-to-end checks across every endpoint
@@ -161,6 +162,6 @@ CI needs these GitHub Actions secrets, set under **Settings → Secrets and vari
 
 ## 8. Known limitations
 
-- The ML model does not meet the original Table 20 targets. See `docs/ML_EVALUATION.md` for why, and for how the hybrid score compensates.
+- The ML model (F1 0.74) does not reach every original Table 20 target; those targets relied on a dataset shortcut. See `docs/ML_EVALUATION.md`.
 - JWTs are signed with HS256 behind `IJwtTokenService`. The design doc's ES256 key rotation would only change that one class.
 - IP geolocation uses the free ipwho.is service and OpenStreetMap tiles, so both need internet access. Without them, scans still work but show "location unavailable".

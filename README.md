@@ -1,7 +1,6 @@
 # CyberGuard: personal security toolkit
 
 **Course:** CS-301 L Full Stack Web Development Lab, Air University Islamabad, Fall 2026
-**Team:** Eeman Qamar (233097), Zoya Khalid (230923), Maha Amber (233106), Erum (230983)
 **Repository:** https://github.com/EemanQAA/cyberguard
 **Jira board:** https://eemanqamar13.atlassian.net/jira/software/projects/SCRUM/boards/1
 

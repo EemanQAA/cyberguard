@@ -1,6 +1,6 @@
 # Hygiene score (dashboard)
 
-Owner: Erum. Jira: SCRUM-29. Code: `Application/Features/Dashboard/DashboardService.cs`,
+Code: `Application/Features/Dashboard/DashboardService.cs`,
 endpoint `GET /api/v1/dashboard`.
 
 The score is calculated on demand from data already stored. There is no score table.
@@ -57,7 +57,7 @@ because the data-leaks component is always present.
 `score`, `label`, `passwordsChecked`, `urlsScanned`, `openAlerts`, `itemsToFix`.
 Today `itemsToFix` has the same value as `openAlerts`.
 
-## Test ideas (SCRUM-32, SCRUM-33)
+## Test ideas
 
 The formula is inside a service that needs a database, so test it in the integration
 tests, or move the arithmetic into a small static class (a good refactor) and unit test

@@ -1,7 +1,5 @@
 # Password checker: how it works
 
-Owner: Zoya Khalid. Jira: SCRUM-18 (strength engine), SCRUM-19 (wordlist), SCRUM-20 (history).
-
 ## Privacy rule
 
 The raw password **never reaches the server**. The strength engine runs on the client
@@ -39,13 +37,13 @@ that repeats straight away such as `abab` or `123123`).
 | `Tr0ub4dor&3xplosion!9Q` | 94 | 22 x 6.55 = 144.2 | Strong |
 | `password` | 26 | 37.6 | Weak (common list) |
 
-## Wordlist (SCRUM-19)
+## Wordlist
 
 Users keep a personal list of words they must never use as passwords (pet names,
 birthdays). Endpoints under `/api/v1/wordlist`: list, add, update, delete. The database
 enforces one entry per `(UserId, Word)`.
 
-## History (SCRUM-20)
+## History
 
 `GET /api/v1/history` returns password checks, URL scans and PII scans in one list so the
 user sees everything they did in one place.

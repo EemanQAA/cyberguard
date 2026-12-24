@@ -1,7 +1,5 @@
 # Phishing URL model: evaluation report
 
-Owner: Zoya Khalid (ML training), Maha Amber (C# integration). Design doc Section 9.
-
 To reproduce every number here, run `cd ml && python train.py --trials 30 --folds 3 --tune-rows 60000` (about 35 minutes on a laptop CPU).
 
 ## 1. Summary

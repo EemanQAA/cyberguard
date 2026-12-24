@@ -1,24 +1,22 @@
 # CyberGuard: personal security toolkit
 
-**Course:** CS-301 L Full Stack Web Development Lab, Air University Islamabad, Fall 2026
-**Repository:** https://github.com/EemanQAA/cyberguard
-**Jira board:** https://eemanqamar13.atlassian.net/jira/software/projects/SCRUM/boards/1
+**Live demo:** https://cyberguard-cluy.onrender.com (free tier: the first visit after a quiet period takes about a minute to wake up)
 
 CyberGuard is one place to check a password, test a suspicious link for phishing and scan text for personal data or leaked secrets. Each user's results are saved, combined into a security-hygiene score, and turned into alerts when something is risky.
 
-| Module | What it does | Owner |
-|---|---|---|
-| Users & auth | Register, log in, refresh and log out with JWT plus rotating refresh tokens; profile; change password; delete account | Eeman |
-| Password checker | Strength meter that runs **on the device**, so the password is never sent; save, view and delete results | Zoya |
-| Wordlist | Full CRUD for personal words; the checker also catches look-alikes (@ for a, 0 for o, 3 for e) | Zoya |
-| Scan history | One filterable UNION query across all tools, with CSV export | Zoya |
-| ML model | LightGBM trained on PhiUSIIL + a second public URL dataset (613k URLs), tuned with Optuna, calibrated, exported to ONNX | Zoya |
-| URL scanner | 16 heuristic rules plus the ONNX model (hybrid score), DNS and IP geolocation, OpenStreetMap map, Safe/Phishing verdict | Maha |
-| PII scanner | 14 detectors (CNIC, Luhn-checked cards, API keys, JWTs, private keys and more), masked findings with line numbers | Erum |
-| Saved reports | Bookmark any result with a title and note; filter, search and edit | Erum |
-| Dashboard | Weighted hygiene score, statistics, open alerts, recent activity | Erum |
-| Alerts | Created automatically by risky results; New → Read → Reviewed; mark all as read; delete | Eeman |
-| AI assistant | Groq or Gemini explains any result in plain language and answers security questions | Shared |
+| Module | What it does |
+|---|---|
+| Users & auth | Register, log in, refresh and log out with JWT plus rotating refresh tokens; profile; change password; delete account |
+| Password checker | Strength meter that runs **on the device**, so the password is never sent; save, view and delete results |
+| Wordlist | Full CRUD for personal words; the checker also catches look-alikes (@ for a, 0 for o, 3 for e) |
+| Scan history | One filterable UNION query across all tools, with CSV export |
+| ML model | LightGBM trained on PhiUSIIL + a second public URL dataset (613k URLs), tuned with Optuna, calibrated, exported to ONNX |
+| URL scanner | 16 heuristic rules plus the ONNX model (hybrid score), DNS and IP geolocation, OpenStreetMap map, Safe/Phishing verdict |
+| PII scanner | 14 detectors (CNIC, Luhn-checked cards, API keys, JWTs, private keys and more), masked findings with line numbers |
+| Saved reports | Bookmark any result with a title and note; filter, search and edit |
+| Dashboard | Weighted hygiene score, statistics, open alerts, recent activity |
+| Alerts | Created automatically by risky results; New → Read → Reviewed; mark all as read; delete |
+| AI assistant | Groq or Gemini explains any result in plain language and answers security questions |
 
 ## Architecture
 
@@ -40,7 +38,7 @@ Dependencies only point inwards, and architecture tests in `tests/CyberGuard.Uni
 
 ## 1. Run it (Visual Studio 2022 or the dotnet CLI)
 
-Requirements: .NET 8 SDK, and a PostgreSQL connection (the team's Supabase database, or Docker). The MAUI app also needs the **.NET Multi-platform App UI** workload in Visual Studio.
+Requirements: .NET 8 SDK and a PostgreSQL connection (Supabase or a local Docker container). The MAUI app also needs the **.NET Multi-platform App UI** workload in Visual Studio.
 
 ```bash
 git clone https://github.com/EemanQAA/cyberguard.git
@@ -50,11 +48,11 @@ cp src/CyberGuard.Api/appsettings.Development.json.example src/CyberGuard.Api/ap
 dotnet run --project src/CyberGuard.Api --launch-profile https
 ```
 
-Open **https://localhost:7291**. The API serves the web client, so this one command runs the whole application. Swagger is at `/swagger`.
+Open **https://localhost:44321**. The API serves the web client, so this one command runs the whole application. Swagger is at `/swagger`.
 
 Notes:
 
-- In Development the API applies pending migrations on start-up. The new migration `FinalSubmissionFeatures` adds the new columns and fixes up existing rows on the shared database.
+- In Development the API applies pending migrations on start-up.
 - If you see a certificate warning, run `dotnet dev-certs https --trust` once.
 - On Windows PowerShell, use `Copy-Item` instead of `cp`.
 
@@ -97,7 +95,7 @@ pip install -r requirements.txt
 python train.py --trials 30 --folds 3 --tune-rows 60000
 ```
 
-There is also a manual GitHub Actions workflow, **Train phishing model**. Read **[docs/ML_EVALUATION.md](docs/ML_EVALUATION.md)** before the viva. It explains why we rejected the first "99.5% F1" model (a dataset shortcut), how a second dataset fixed it, and the test results of the shipped model: F1 0.74, ROC-AUC 0.93, 13 of 14 real links correct.
+There is also a manual GitHub Actions workflow, **Train phishing model**. **[docs/ML_EVALUATION.md](docs/ML_EVALUATION.md)** explains why we rejected the first "99.5% F1" model (a dataset shortcut), how a second dataset fixed it, and the test results of the shipped model: F1 0.74, ROC-AUC 0.93, 13 of 14 real links correct.
 
 ## 4. Tests
 
@@ -139,16 +137,16 @@ CI (`.github/workflows/ci.yml`) builds `CyberGuard.Ci.slnf`, which is everything
 
 See **[docs/TRACEABILITY.md](docs/TRACEABILITY.md)** for where each user story (US-01 to US-26) is implemented.
 
-## 7. Contributing (lab rule: every member pushes daily)
+## 7. Contributing
 
 ```bash
-git checkout -b feature/<your-name>-<module>
+git checkout -b feature/<short-name>
 git add <your files>
-git commit -m "SCRUM-<n>: what you did"
-git push -u origin feature/<your-name>-<module>
+git commit -m "Describe the change"
+git push -u origin feature/<short-name>
 ```
 
-Open a pull request into `main`; CI must be green. Merging into `main` runs the migration job against the **live shared Supabase database**, so test migrations locally first.
+Open a pull request into `main`; CI must be green. Merging into `main` runs the migration job against the **live Supabase database**, so test migrations locally first.
 
 CI needs these GitHub Actions secrets, set under **Settings → Secrets and variables → Actions**:
 
@@ -161,6 +159,6 @@ CI needs these GitHub Actions secrets, set under **Settings → Secrets and vari
 
 ## 8. Known limitations
 
-- The ML model (F1 0.74) does not reach every original Table 20 target; those targets relied on a dataset shortcut. See `docs/ML_EVALUATION.md`.
-- JWTs are signed with HS256 behind `IJwtTokenService`. The design doc's ES256 key rotation would only change that one class.
-- IP geolocation uses the free ipwho.is service and OpenStreetMap tiles, so both need internet access. Without them, scans still work but show "location unavailable".
+- The ML model (F1 0.74) is honest rather than inflated: earlier, higher scores relied on a dataset shortcut. See `docs/ML_EVALUATION.md`.
+- JWTs are signed with HS256 behind `IJwtTokenService`. Moving to ES256 with key rotation would only change that one class.
+- IP geolocation uses the free ipwho.is service and Esri / OpenStreetMap map tiles, so both need internet access. Without them, scans still work but show "location unavailable".

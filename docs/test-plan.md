@@ -1,7 +1,5 @@
 # Test plan
 
-Owner: Erum. Jira: SCRUM-32 (unit tests), SCRUM-33 (integration tests).
-
 ## Levels
 
 | Level | Where | What it proves |
@@ -14,14 +12,14 @@ Run unit tests: `dotnet test`.
 
 ## Unit test coverage today
 
-| Engine | Test file | Owner |
-|---|---|---|
-| PasswordAnalyzer | `PasswordAnalyzerTests.cs`, `PasswordAnalyzerExtraTests.cs` | Zoya |
-| UrlRiskEngine | `UrlRiskEngineTests.cs`, `UrlRiskEngineExtraTests.cs` | Maha |
-| UrlFeatureExtractor | `UrlFeatureExtractorTests.cs` | Maha |
-| PiiDetector | `PiiDetectorTests.cs` | Erum |
+| Engine | Test file |
+|---|---|
+| PasswordAnalyzer | `PasswordAnalyzerTests.cs`, `PasswordAnalyzerExtraTests.cs` |
+| UrlRiskEngine | `UrlRiskEngineTests.cs`, `UrlRiskEngineExtraTests.cs` |
+| UrlFeatureExtractor | `UrlFeatureExtractorTests.cs` |
+| PiiDetector | `PiiDetectorTests.cs` |
 
-## Integration test cases (SCRUM-33)
+## Integration test cases
 
 Use `WebApplicationFactory<Program>` (`Program` is already public for this) with a test
 database. Each case lists the expected status.
@@ -57,26 +55,16 @@ User A creates a record. User B, with their own token, tries to use it.
 | Module | Cases |
 |---|---|
 | Password checks | create, list (paged), get, delete; missing id gives 404 |
-| Wordlist | add, duplicate word (should be 409, see known issue 1), update, delete |
-| URL scans | scan a valid URL gives 201 with score and reasons; invalid text gives score 100; set verdict gives 204 |
+| Wordlist | add, duplicate word gives 409, update, delete |
+| URL scans | scan a valid URL gives 201 with score and reasons; an unsafe or invalid URL gives 400; set verdict gives 204 |
 | PII scans | scan text with an email gives a masked finding; the raw text is never in the response |
-| Reports | bookmark with exactly one scan id works; with none or two should give 400 (see known issue 1) |
+| Reports | bookmark with exactly one scan id works; with none or two gives 400 |
 | Alerts | list, filter by status, mark one read, mark all read, delete |
 | Dashboard | new user: score 100 and label Excellent; after weak passwords the score drops |
 | History | contains items of all three types, newest first |
-| Health | `GET /api/v1/health` is 200 when the database is reachable |
+| Health | `GET /health` is 200 when the database is reachable |
 
-## Known issues found while writing this plan
-
-1. **Validation errors return 500.** `WordlistService` throws `InvalidOperationException`
-   for a duplicate word, and `SavedReportService` throws it when a report does not
-   reference exactly one scan. `Program.cs` has one exception handler that turns every
-   exception into **500**. These cases should be **409 Conflict** (duplicate) and
-   **400 Bad Request** (bad report). Suggested fix: a small custom exception type (for
-   example `ValidationException`) that the handler maps to 400, plus a test for each case.
-   Talk to Eeman before changing `Program.cs`.
-
-## Privacy checks (manual, once per sprint)
+## Privacy checks (manual)
 
 1. Scan text containing a fake card number. Open the `PiiScans` table in Supabase. The raw
    text must not be there, only masked findings.
